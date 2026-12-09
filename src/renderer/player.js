@@ -227,11 +227,21 @@ window.Player = (function () {
       sources.set(clip.path, src);
       const meta = new Promise(res => {
         v.addEventListener('loadedmetadata', () => { src.duration = v.duration || src.duration; src.width = v.videoWidth; src.height = v.videoHeight; res(); }, { once: true });
-        v.addEventListener('error', () => res(), { once: true });
+        v.addEventListener('error', () => {
+          // cudzie video s kodekom, ktorý prehrávač v appke nevie (napr. ProRes, AVI, HEVC bez rozšírenia Windowsu)
+          if (opts.external && !closed) toast('error', 'Video sa tu nedá prehrať', 'Tento formát obrazu prehrávač v LookAtThis nepozná. Otvor ho cez ⋯ → Otvoriť v inom prehrávači.');
+          res();
+        }, { once: true });
       });
       try {
-        const r = await api.action('extractTracks', { path: clip.path });
+        // stopy hneď, priebeh zvuku (obálky) sa dopočíta na pozadí a dokreslí sa sám
+        const r = await api.action('extractTracks', { path: clip.path, fast: true });
         if (closed) return src; // editor sa medzitým zavrel: žiadne nové prehrávače
+        if (r.levelsPending) api.action('trackLevels', { path: clip.path }).then(tl => {
+          if (closed || !tl || !tl.length) return;
+          src.levels = src.tracks.map((tr, k) => { const x = tl.find(y => y.i === tr.i) || tl[k]; try { return x && x.levels ? Uint8Array.from(atob(x.levels), c => c.charCodeAt(0)) : null; } catch (e) { return null; } });
+          drawWaves();
+        }).catch(() => { });
         src.tracks = r.tracks || [];
         src.fps = r.fps || 60;
         if (!src.duration) src.duration = r.duration;
@@ -254,6 +264,7 @@ window.Player = (function () {
       const n = Math.max(6, Math.min(48, Math.ceil(D / 0.75)));
       const fv = document.createElement('video');
       fv.muted = true; fv.preload = 'auto'; fv.src = fileUrl(src.path); own(fv);
+      src.fv = fv; // pri premenovaní ho treba pustiť (Windows nedovolí premenovať otvorený súbor)
       try { await new Promise((res, rej) => { fv.addEventListener('loadeddata', res, { once: true }); fv.addEventListener('error', rej, { once: true }); }); } catch (e) { killMedia(fv); return; }
       if (closed) { killMedia(fv); return; }
       const fh = 72, fw = Math.round(fh * src.width / src.height);
@@ -264,7 +275,7 @@ window.Player = (function () {
         try { c.getContext('2d').drawImage(fv, 0, 0, fw, fh); src.frames[k] = c; } catch (e) { }
         if (k % 6 === 5 || k === n - 1) drawFilms(src);
       }
-      fv.removeAttribute('src'); fv.load();
+      fv.removeAttribute('src'); fv.load(); src.fv = null;
     }
 
     async function init() {
@@ -1162,14 +1173,16 @@ window.Player = (function () {
     });
 
     /* ================= mixér ================= */
-    /* stopy, ktoré sa prekrývajú: Mix = Systém + Mikrofón, Systém = všetko, čo počuješ (aj hra a Discord) */
+    /* stopy, ktoré sa prekrývajú: Mix = Systém + Mikrofón, Systém = všetko, čo počuješ (aj hra a Discord).
+       „Systém (bez Discordu)“ chat neobsahuje, ten je len vo svojej stope. */
     const kindOf = x => /^mix/i.test(x.title) ? 'mix' : /syst/i.test(x.title) ? 'system' : /^hra|game/i.test(x.title) ? 'game' : /discord/i.test(x.title) ? 'discord' : /mikro|^mic/i.test(x.title) ? 'mic' : '';
     const INSIDE = { mix: ['system', 'mic', 'game', 'discord'], system: ['game', 'discord'] };
+    const insideOf = (big, b) => big === 'system' && /\(bez /i.test(b.title) ? ['game'] : INSIDE[big];
     function overlap() {
       const on = mixer.filter(x => x.on);
       for (const big of ['mix', 'system']) {
         const b = on.find(x => kindOf(x) === big); if (!b) continue;
-        const inner = on.filter(x => INSIDE[big].includes(kindOf(x)));
+        const inner = on.filter(x => x !== b && insideOf(big, b).includes(kindOf(x)));
         if (inner.length) return { off: inner, msg: `${b.title} už obsahuje ${inner.map(x => x.title).join(' a ')}, takže by ${inner.length > 1 ? 'boli' : 'bol'} v klipe dvakrát (s ozvenou). Opraviť = nechať len ${b.title}.` };
       }
       return null;
@@ -1644,8 +1657,9 @@ window.Player = (function () {
         }
         if (!acts.firstChild) {
           acts.innerHTML = `<button class="ed-ico" id="bMore" title="Ďalšie">${IC.more}</button>`;
+          // video zo záložky Prehrávač nie je klip z knižnice: mazať sa odtiaľto nedá
           $('#bMore', m).onclick = e => UI.menu(e.currentTarget, [
-            { label: 'Ukázať v priečinku', v: 'reveal' }, { label: 'Otvoriť v prehrávači', v: 'ext' }, { sep: true }, { label: 'Vymazať klip…', v: 'del' }
+            { label: 'Ukázať v priečinku', v: 'reveal' }, { label: 'Otvoriť v inom prehrávači', v: 'ext' }, ...(opts.external ? [] : [{ sep: true }, { label: 'Vymazať klip…', v: 'del' }])
           ], it => {
             if (it.v === 'reveal') api.action('reveal', { path: src.path });
             else if (it.v === 'ext') { pause(); api.action('openExternal', { path: src.path }); }
@@ -1673,6 +1687,7 @@ window.Player = (function () {
         // Windows nedovolí premenovať otvorený súbor → na chvíľu ho pustíme
         const keepT = t; pause();
         const v = src.video; v.removeAttribute('src'); v.load();
+        if (src.fv) { killMedia(src.fv); src.fv = null; } // filmový pás sa ešte robil → zvyšok políčok ostane prázdny
         try {
           const to = await api.action('rename', { path: src.path, name });
           sources.delete(src.path); src.path = to; src.name = name; sources.set(to, src);
@@ -1680,7 +1695,8 @@ window.Player = (function () {
           savedSnap = savedSnap && snap();
           toast('ok', 'Premenované', name);
         } catch (e) { toast('error', 'Premenovanie zlyhalo', e.message); nameIn.value = src.name; }
-        v.src = fileUrl(src.path); v.addEventListener('loadedmetadata', () => seek(keepT, false), { once: true });
+        v._orig = src.path;
+        v.src = fileUrl(v._usingProxy && v._proxy ? v._proxy : src.path); v.addEventListener('loadedmetadata', () => seek(keepT, false), { once: true });
       };
       nameIn.addEventListener('keydown', e => { if (e.key === 'Enter') nameIn.blur(); if (e.key === 'Escape') { e.stopPropagation(); nameIn.value = src.name; nameIn.blur(); } });
       nameIn.addEventListener('blur', rename);

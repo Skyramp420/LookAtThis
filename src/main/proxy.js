@@ -17,10 +17,11 @@ function encArgs(fam) {
   return ['-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'fastdecode', '-crf', '26', '-bf', '0'];
 }
 
-function run(ffmpeg, args) {
+function run(ffmpeg, args, onProc) {
   return new Promise(resolve => {
     let err = '';
     const p = spawn(ffmpeg, args, { windowsHide: true });
+    if (onProc) onProc(p);
     p.stderr.on('data', d => { err = (err + d).slice(-3000); });
     p.on('error', e => resolve({ code: -1, err: e.message }));
     p.on('close', code => resolve({ code, err }));
@@ -34,6 +35,14 @@ class Proxies {
     this.ffmpeg = ffmpeg; this.dir = dir; this.log = log || { info() {}, warn() {} }; this.pickFam = pickFam;
     this.jobs = new Map();   // kľúč → Promise<cesta>
     this.queue = Promise.resolve();
+  }
+  /* zruš kópiu, ktorá sa práve robí z tohto súboru (ffmpeg ho drží otvorený → Windows by ho nedovolil premenovať ani zmazať) */
+  cancel(file) {
+    const c = this.cur;
+    if (!c || c.file !== file) return false;
+    c.cancelled = true;
+    try { c.proc && c.proc.kill(); } catch (e) { }
+    return true;
   }
   key(file) { const st = fs.statSync(file); return crypto.createHash('sha1').update(file + '|' + st.mtimeMs + '|' + st.size).digest('hex').slice(0, 16); }
   /* vráti cestu k proxy (hneď, ak už existuje; inak ju vyrobí — jedna naraz, v poradí) */
@@ -63,7 +72,11 @@ class Proxies {
       ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, ...encArgs(null), ...common]
     ];
     let r;
-    for (const a of tries) { r = await run(this.ffmpeg, a); if (r.code === 0) break; }
+    const cur = this.cur = { file, proc: null, cancelled: false };
+    try {
+      for (const a of tries) { r = await run(this.ffmpeg, a, p => { cur.proc = p; }); if (r.code === 0 || cur.cancelled) break; }
+    } finally { if (this.cur === cur) this.cur = null; }
+    if (cur.cancelled) { try { fs.unlinkSync(tmp); } catch (e) { } throw new Error('proxy: zrušená'); }
     if (r.code !== 0) { try { fs.unlinkSync(tmp); } catch (e) { } throw new Error('proxy: ' + (String(r.err).trim().split(/\r?\n/).pop() || r.code)); }
     fs.renameSync(tmp, out);
     this.log.info(`proxy hotová za ${((Date.now() - t0) / 1000).toFixed(1)} s: ${path.basename(file)}`);

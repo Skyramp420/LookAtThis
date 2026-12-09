@@ -31,6 +31,8 @@ function defaults(videosDir) {
     games: [],
     exclude: DEFAULT_EXCLUDE.slice(),
     mixTrack: true,
+    sysNoVoice: true, // hlasový chat (stopa Discord) nebude aj v stope Systém
+    playerSources: [], // záložka Prehrávač: { type: 'file' | 'folder', path } — odkazy, nič sa nekopíruje
     gameNames: {},
     hotkeys: { clip: 'Alt+F10', record: 'Alt+F9', short: '', mark: '' },
     autoWinCrop: false,

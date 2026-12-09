@@ -29,6 +29,17 @@ function stamp(d = new Date()) {
   const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
 }
+/* hlasový chat (stopa „Discord“) sa vylúči zo stopy Systém, nech nie je v klipe dvakrát.
+   Vráti exe appky, ktorú treba vylúčiť, alebo '' (vypnuté, stopa chatu vypnutá, systém nie je výstup). */
+function voiceExcluded(s) {
+  if (!s || s.sysNoVoice === false) return '';
+  const tr = s.tracks || [], sys = tr.find(t => t.id === 'system'), v = tr.find(t => t.id === 'discord');
+  if (!sys || !sys.on || sys.kind !== 'device' || sys.flow === 'capture') return '';
+  if (!v || !v.on || v.kind !== 'process' || !v.exe) return '';
+  return v.exe;
+}
+/* „bez Discordu“ / „bez TeamSpeak3“ do názvu stopy v súbore (editor podľa toho vie, čo stopa obsahuje) */
+function voiceLabel(exe) { const n = String(exe || '').replace(/\.exe$/i, ''); return /^discord/i.test(n) ? 'Discordu' : n; }
 function safeName(s) { return String(s || '').replace(/\.exe$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').trim().slice(0, 60); }
 
 /* spusti ffmpeg a počkaj na koniec; vráti { code, err } */
@@ -179,6 +190,7 @@ class Engine extends EventEmitter {
       if (t.deviceId) a.push('--device', t.deviceId);
       if (t.deviceName) a.push('--name', t.deviceName);
       a.push('--default');
+      if (t.without) a.push('--without', t.without);
     } else if (t.kind === 'process') {
       a.push('--process', t.exe || 'Discord.exe');
     } else {
@@ -222,7 +234,8 @@ class Engine extends EventEmitter {
     this.dir = path.join(this.tmpRoot, String(Date.now()));
     fs.mkdirSync(this.dir, { recursive: true });
     if (this.recording) this.recording.parts.push({ dir: this.dir, startIdx: 0 });
-    const tracks = (s.tracks || []).filter(t => t.on);
+    const without = voiceExcluded(s);
+    const tracks = (s.tracks || []).filter(t => t.on).map(t => t.id === 'system' && without ? { ...t, without, name: `${t.name} (bez ${voiceLabel(without)})` } : t);
     this.tracks = {};
     const enc = this.pickEncoder(s);
     const hdr = await this.prepareHdr(s);
@@ -364,6 +377,7 @@ class Engine extends EventEmitter {
     if (m.ev === 'lvl') { tr.level = m.v; return; }
     if (m.ev === 'fmt') { this.log.info(`stopa ${t.id}: zariadenie ${m.rate} Hz, ${m.ch} ${m.ch === 1 ? 'kanál' : m.ch < 5 ? 'kanály' : 'kanálov'}, ${m.float ? 'float' : m.bits + '-bit'}, prevod robí LookAtThis (nie Windows)`); return; }
     if (m.ev === 'epoch') { this.log.info(`stopa ${t.id}: zarovnaná na spoločný začiatok (+${m.shift} ms)`); return; }
+    if (m.ev === 'fallback') { this.log.warn(`stopa ${t.id}: Windows nevie zachytiť zvuk bez ${m.name}, beriem celý výstup zariadenia`); return; }
     if (m.ev === 'bound') {
       tr.status = 'bound'; tr.name = m.name; tr.how = m.how;
       this.emit('track', { id: t.id, ...tr, deviceId: m.id });
@@ -477,11 +491,14 @@ class Engine extends EventEmitter {
     const sysI = order.findIndex(t => t.id === 'system');
     const micI = order.findIndex(t => t.id === 'mic');
     const mix = s.mixTrack && sysI >= 0 && micI >= 0;
+    // Systém je bez hlasového chatu → do mixu ho treba pridať zvlášť (inak by v prvej stope chýbal)
+    const voiceI = sysI >= 0 && order[sysI].without ? order.findIndex(t => t.id === 'discord') : -1;
     const args = ['-hide_banner', '-loglevel', 'error', '-y', '-probesize', '50M', '-analyzeduration', '10M', '-f', 'mpegts', '-i', 'pipe:0'];
     if (mix) {
-      args.push('-filter_complex', `[0:a:${sysI}][0:a:${micI}]amix=inputs=2:duration=longest:normalize=0[mix]`,
+      const ins = [sysI, ...(voiceI >= 0 ? [voiceI] : []), micI];
+      args.push('-filter_complex', `${ins.map(i => `[0:a:${i}]`).join('')}amix=inputs=${ins.length}:duration=longest:normalize=0[mix]`,
         '-map', '0:v', '-map', '[mix]', '-map', '0:a?', '-c', 'copy', '-c:a:0', 'aac', '-b:a:0', '192k');
-      names.unshift('Mix (systém + mikrofón)');
+      names.unshift(voiceI >= 0 ? 'Mix (všetko)' : 'Mix (systém + mikrofón)');
     } else args.push('-map', '0', '-c', 'copy');
     // mp4 si názov stopy drží v handler_name (to čítajú DaVinci, Premiere aj prehrávače)
     names.forEach((n, i) => args.push(`-metadata:s:a:${i}`, `title=${n}`, `-metadata:s:a:${i}`, `handler_name=${n}`));
@@ -748,6 +765,7 @@ async function probe(ffmpeg, file) {
   const r = await run(ffmpeg, ['-hide_banner', '-i', file]);
   const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(r.err);
   const audio = (r.err.match(/Stream #0:\d+(?:\[[^\]]*\])?(?:\([^)]*\))?: Audio/g) || []).length;
+  const acodecs = [...r.err.matchAll(/Stream #0:\d+[^\n]*?: Audio: ([a-z0-9_]+)/g)].map(x => x[1]);
   const titles = [];
   const re = /Stream #0:\d+[^\n]*Audio[^\n]*\n(?:\s+Metadata:\s*\n(?:\s+\w+\s*:[^\n]*\n)*)?/g;
   let mm;
@@ -760,7 +778,7 @@ async function probe(ffmpeg, file) {
   const cm = /Stream #0:\d+[^\n]*Video:[^\n]*?\b(?:yuv|nv|p0)[a-z0-9]*\(([^)]*)\)/.exec(r.err);
   const mt = cm ? /^(bt709|bt470bg|smpte170m)$/.exec(((cm[1].split(',').find(x => /bt\d|smpte|unknown\//.test(x)) || '').split('/')[0] || '').trim()) : null; // prvá z trojice matica/farby/gama
   const matrix = mt ? (mt[1] === 'bt709' ? 'bt709' : 'bt601') : null;
-  return { matrix, hdr, duration: m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : 0, audio, titles, width: vm ? +vm[1] : 0, height: vm ? +vm[2] : 0, fps: fm ? Math.round(parseFloat(fm[1])) : 0 };
+  return { matrix, hdr, duration: m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : 0, audio, acodecs, titles, width: vm ? +vm[1] : 0, height: vm ? +vm[2] : 0, fps: fm ? Math.round(parseFloat(fm[1])) : 0 };
 }
 /* čierne okraje v zázname (hra na inom pomere strán, napr. 16:9 na širokom monitore): vráti výrez 0–1 alebo null */
 async function detectBars(ffmpeg, file) {
@@ -802,33 +820,64 @@ async function trim(ffmpeg, file, a, b, out, enc) {
 function readLevels(tracks) {
   return tracks.map(t => { let levels = ''; try { levels = fs.readFileSync(t.file.replace(/\.m4a$/, '.lvl')).toString('base64'); } catch (e) { } return { ...t, levels }; });
 }
-async function extractTracks(ffmpeg, file, outDir) {
+/* opt.fast: vráť stopy hneď, ako sú vytiahnuté, a obálky hlasitosti (priebeh zvuku na osi) dopočítaj na pozadí —
+   editor si ich vyzdvihne cez trackLevels. Pri dlhých nahrávkach to bolo niekoľko sekúnd čakania navyše. */
+const levelJobs = new Map(); // priečinok stôp → Promise
+const hasLvl = t => fs.existsSync(t.file.replace(/\.m4a$/, '.lvl'));
+async function extractTracks(ffmpeg, file, outDir, opt = {}) {
   const cacheF = path.join(outDir, 'info.json');
   try {
     const c = JSON.parse(fs.readFileSync(cacheF, 'utf8'));
-    const ok = Array.isArray(c.tracks) && c.tracks.every(t => { try { return fs.statSync(t.file).size > 0 && fs.existsSync(t.file.replace(/\.m4a$/, '.lvl')); } catch (e) { return false; } });
-    if (ok) return { duration: c.duration, width: c.width, height: c.height, fps: c.fps, tracks: readLevels(c.tracks) };
+    const files = Array.isArray(c.tracks) && c.tracks.every(t => { try { return fs.statSync(t.file).size > 0; } catch (e) { return false; } });
+    const meta = { duration: c.duration, width: c.width, height: c.height, fps: c.fps };
+    if (files && c.tracks.every(hasLvl)) return { ...meta, tracks: readLevels(c.tracks) };
+    if (files && opt.fast) { startLevels(ffmpeg, outDir, c.tracks); return { ...meta, tracks: readLevels(c.tracks), levelsPending: true }; }
   } catch (e) { }
-  const r0 = await extractTracksFresh(ffmpeg, file, outDir);
-  try { fs.mkdirSync(outDir, { recursive: true }); fs.writeFileSync(cacheF, JSON.stringify({ ...r0, tracks: r0.tracks.map(({ levels, ...t }) => t) })); } catch (e) { }
+  const r0 = await extractTracksFresh(ffmpeg, file, outDir, !!opt.fast);
+  try { fs.mkdirSync(outDir, { recursive: true }); fs.writeFileSync(cacheF, JSON.stringify({ ...r0, levelsPending: undefined, tracks: r0.tracks.map(({ levels, ...t }) => t) })); } catch (e) { }
+  if (r0.levelsPending) startLevels(ffmpeg, outDir, r0.tracks);
   return r0;
 }
-async function extractTracksFresh(ffmpeg, file, outDir) {
+/* obálky hlasitosti, ktoré ešte chýbajú (každá stopa raz, aj keď si ich pýta viac editorov) */
+function startLevels(ffmpeg, outDir, tracks) {
+  if (levelJobs.has(outDir)) return levelJobs.get(outDir);
+  const job = Promise.all(tracks.map(async t => {
+    const lv = t.file.replace(/\.m4a$/, '.lvl');
+    if (!fs.existsSync(lv)) { try { fs.writeFileSync(lv, await envelope(ffmpeg, t.file)); } catch (e) { } }
+  })).then(() => readLevels(tracks.map(({ levels, ...t }) => t)));
+  levelJobs.set(outDir, job);
+  job.finally(() => levelJobs.delete(outDir)).catch(() => { });
+  return job;
+}
+async function trackLevels(ffmpeg, outDir) {
+  if (levelJobs.has(outDir)) return levelJobs.get(outDir);
+  try { const c = JSON.parse(fs.readFileSync(path.join(outDir, 'info.json'), 'utf8')); return startLevels(ffmpeg, outDir, c.tracks || []); } catch (e) { return []; }
+}
+async function extractTracksFresh(ffmpeg, file, outDir, skipLevels) {
   const info = await probe(ffmpeg, file);
   const meta = { duration: info.duration, width: info.width, height: info.height, fps: info.fps };
   if (!info.audio) return { ...meta, tracks: [] };
   fs.mkdirSync(outDir, { recursive: true });
   const tracks = [];
   const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', file];
+  // AAC a MP3 sa len skopírujú (okamžité); iné kodeky z cudzích videí (Opus, AC-3, PCM…) prehrávač nezahrá → prevod na AAC
+  const copyable = c => !c || /^(aac|mp3)$/.test(c);
+  const outs = [];
   for (let i = 0; i < info.audio; i++) {
     const out = path.join(outDir, `a${i}.m4a`);
     tracks.push({ i, title: info.titles[i] || `Stopa ${i + 1}`, file: out });
     if (fs.existsSync(out) && fs.statSync(out).size > 0) continue;
-    args.push('-map', `0:a:${i}`, '-c', 'copy', '-vn', out);
+    outs.push({ i, out, copy: copyable((info.acodecs || [])[i]) });
   }
-  if (args.length > 6) {
-    const r = await run(ffmpeg, args);
+  if (outs.length) {
+    const build = all => [...args, ...outs.flatMap(o => ['-map', `0:a:${o.i}`, ...(o.copy && !all ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k']), '-vn', o.out])];
+    let r = await run(ffmpeg, build(false));
+    if (r.code !== 0 && outs.some(o => o.copy)) r = await run(ffmpeg, build(true)); // kopírovanie neprešlo → všetko prekódovať
     if (r.code !== 0) throw new Error(lastLine(r.err) || 'Stopy sa nepodarilo pripraviť');
+  }
+  if (skipLevels) {
+    for (const t of tracks) { try { t.levels = hasLvl(t) ? fs.readFileSync(t.file.replace(/\.m4a$/, '.lvl')).toString('base64') : ''; } catch (e) { t.levels = ''; } }
+    return { ...meta, tracks, levelsPending: !tracks.every(hasLvl) };
   }
   // obálka hlasitosti pre metre v editore: špička každých 50 ms, 0–255 (všetky stopy naraz)
   await Promise.all(tracks.map(async t => {
@@ -1118,4 +1167,4 @@ async function compressClip(ffmpeg, job, enc, onProgress) {
   return { out: job.out, size: size(), encoder: 'libx264', over: true };
 }
 
-module.exports = { targetEncArgs, toSdr, compressClip, Engine, thumbnail, probe, trim, extractTracks, exportSequence, detectBars, SEG, stamp, videoEncArgs };
+module.exports = { targetEncArgs, toSdr, compressClip, Engine, thumbnail, probe, trim, extractTracks, trackLevels, exportSequence, detectBars, SEG, stamp, videoEncArgs };

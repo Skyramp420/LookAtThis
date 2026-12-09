@@ -15,10 +15,10 @@
   const TRACK_LOOK = {
     system: { c: '#0a84ff', ic: '<svg viewBox="0 0 20 20"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.5 7a4 4 0 0 1 0 6M15.8 4.8a7 7 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>', hint: 'Všetko, čo počuješ v slúchadlách alebo reproduktoroch.' },
     game: { c: '#ff9f0a', ic: '<svg viewBox="0 0 20 20"><path d="M6 6.5h8a4 4 0 0 1 3.9 4.8l-.6 2.9a2 2 0 0 1-3.4 1l-1.9-2.2H8l-1.9 2.2a2 2 0 0 1-3.4-1l-.6-2.9A4 4 0 0 1 6 6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M6.5 9.3v2.4M5.3 10.5h2.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="13.3" cy="9.8" r=".9" fill="currentColor"/><circle cx="14.8" cy="11.5" r=".9" fill="currentColor"/></svg>', hint: 'Len zvuk hry, bez Discordu a hudby.' },
-    discord: { c: '#bf5af2', ic: '<svg viewBox="0 0 20 20"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-4 3.5V13A2.5 2.5 0 0 1 4 10.5z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>', hint: 'Hlasový chat zvlášť, aby si ho mohol stlmiť pri strihu.' },
+    discord: { c: '#bf5af2', ic: '<svg viewBox="0 0 20 20"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-4 3.5V13A2.5 2.5 0 0 1 4 10.5z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>', hint: 'Hlasový chat (Discord alebo iná appka) zvlášť, aby si ho mohol stlmiť pri strihu.' },
     mic: { c: '#30d158', ic: '<svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>', hint: 'Tvoj mikrofón vo vlastnej stope.' }
   };
-  const VIEWS = { clips: ['Klipy', ''], projects: ['Projekty', 'Montáže z advanced editora. Ukladajú sa samé pri každej úprave.'], audio: ['Zvuk', 'Každá stopa ide do clipu zvlášť. Zariadenia hľadám podľa ID, nie podľa poradia.'], settings: ['Nastavenia', 'Prispôsob si appku. Hocičo nájdeš cez hľadanie vľavo.'] };
+  const VIEWS = { clips: ['Klipy', ''], projects: ['Projekty', 'Montáže z advanced editora. Ukladajú sa samé pri každej úprave.'], player: ['Prehrávač', 'Hocijaké video so všetkými zvukovými stopami. Súbory ostávajú tam, kde sú.'], audio: ['Zvuk', 'Každá stopa ide do clipu zvlášť. Zariadenia hľadám podľa ID, nie podľa poradia.'], settings: ['Nastavenia', 'Prispôsob si appku. Hocičo nájdeš cez hľadanie vľavo.'] };
 
   /* ---------- vzhľad ---------- */
   const mq = matchMedia('(prefers-color-scheme: dark)');
@@ -684,8 +684,11 @@
   $('#view-clips').addEventListener('pointerleave', hoverStop);
   $('#view-clips').addEventListener('pointerdown', hoverStop);
 
-  /* import: videá pretiahnuté z Prieskumníka sa skopírujú do knižnice (do priečinka, na ktorý ich pustíš) */
-  const extDrag = e => !(dragPaths && Date.now() - dragAt < 60000) && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  /* import: videá pretiahnuté z Prieskumníka sa skopírujú do knižnice (do priečinka, na ktorý ich pustíš).
+     V záložke Prehrávač (alebo pustené na ňu vľavo) sa nič nekopíruje, len sa prehrajú. */
+  const fileDrag = e => !(dragPaths && Date.now() - dragAt < 60000) && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  const toPlayer = e => view === 'player' || !!(e.target.closest && e.target.closest('#nav button[data-view=player]'));
+  const extDrag = e => fileDrag(e) && !toPlayer(e);
   document.addEventListener('dragover', e => {
     if (!extDrag(e) || !$('#modalWrap').hidden) return;
     e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
@@ -693,6 +696,7 @@
     document.body.classList.add('importing');
     $('#importHint') || document.body.insertAdjacentHTML('beforeend', '<div id="importHint" class="import-hint"><div><b></b><span>MP4, MKV a MOV sa skopírujú do knižnice, originál ostane.</span></div></div>');
     $('#importHint b').textContent = `Pusti a pridaj do ${into || 'Klipy'}`;
+    $('#importHint span').textContent = 'MP4, MKV a MOV sa skopírujú do knižnice, originál ostane.';
     clearTimeout(window.__impT); window.__impT = setTimeout(() => { document.body.classList.remove('importing'); const h = $('#importHint'); if (h) h.remove(); }, 400);
   });
   document.addEventListener('drop', async e => {
@@ -707,6 +711,124 @@
       const r = await api.action('importClips', { paths, folder: into });
       toast(r.failed.length ? 'error' : 'ok', 'Importované', `${r.imported.length} do ${into || 'Klipy'}${r.failed.length ? ` · nepodarilo sa: ${r.failed.join(', ')}` : ''}`);
     } catch (er) { toast('error', 'Import zlyhal', er.message); }
+  });
+  /* ---------- PREHRÁVAČ: cudzie videá a priečinky. Len odkazy: nič sa nekopíruje ani nepresúva ---------- */
+  let PL = null, plT = 0, plLoading = false;
+  const PL_EYE = '<svg class="art" viewBox="0 0 120 84"><rect x="6" y="8" width="108" height="68" rx="12" fill="none" stroke="var(--line)" stroke-width="2" stroke-dasharray="6 6"/><path d="M28 42c8-13 18.5-19.5 32-19.5S84 29 92 42c-8 13-18.5 19.5-32 19.5S36 55 28 42z" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/><g class="art-iris"><circle cx="60" cy="42" r="13" fill="var(--accent)"/><path d="M56.5 36v12l10-6z" fill="var(--ink)" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/><circle cx="64.5" cy="36.5" r="2.6" fill="#fff" opacity=".9"/></g></svg>';
+  const PL_FILE = '<svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15.5 6.5V16a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 16V4A1.5 1.5 0 0 1 5 2.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8.3 8.8v4.6l3.8-2.3z" fill="currentColor"/></svg>';
+  async function loadPlayer(quiet) {
+    if (plLoading) return; plLoading = true;
+    const before = JSON.stringify(PL);
+    try { PL = await api.action('playerList'); } catch (e) { PL = PL || []; }
+    plLoading = false;
+    if (quiet && JSON.stringify(PL) === before) return; // nič nové: neprekresľuj (karty by preskočili animáciu)
+    if (view === 'player' && !busy() && !document.querySelector('.pop-menu')) renderPlayer(quiet);
+  }
+  const plCount = n => `${n} ${n === 1 ? 'video' : n > 1 && n < 5 ? 'videá' : 'videí'}`;
+  function plCard(c, i, src) {
+    const d = new Date(c.mtime);
+    return `<article class="clip pcard" data-path="${esc(c.path)}" data-src="${esc(src)}" style="--i:${Math.min(i, 16)}" title="${esc(c.path)}">
+      <div class="thumb">${c.thumb ? `<img src="${esc(fileUrl(c.thumb))}" alt="" loading="lazy" draggable="false">` : `<div class="ph">${I.film}</div>`}
+        <span class="kind">${esc(c.ext.toUpperCase())}</span>${c.duration ? `<span class="dur">${dur(c.duration)}</span>` : ''}<div class="play"><i>${I.play}</i></div></div>
+      <div class="info"><h4>${esc(c.name)}</h4><div class="sub"><span>${esc(dayLabel(d))} ${esc(time(c.mtime))}</span>·<span>${esc(size(c.size))}</span></div></div>
+    </article>`;
+  }
+  function renderPlayer(quiet) {
+    const root = $('#view-player');
+    if (PL == null) { root.innerHTML = '<div class="empty"><div class="mx-load"><i></i><i></i><i></i></div></div>'; loadPlayer(); return; }
+    const sc = root.scrollTop;
+    root.classList.toggle('quiet', !!quiet);
+    const acts = `<button class="btn primary" data-pl="file">${I.play}<span>Otvoriť video…</span></button><button class="btn" data-pl="folder">${I.folder}<span>Pridať priečinok…</span></button>`;
+    if (!PL.length) {
+      root.innerHTML = `<div class="empty pl-empty">${PL_EYE}
+        <h2>Pretiahni sem video alebo priečinok</h2>
+        <p>Prehráš ho so všetkými zvukovými stopami a môžeš ho aj strihať. Súbor ostane tam, kde je, nič sa nekopíruje.</p>
+        <p class="pl-acts">${acts}</p></div>`;
+      return;
+    }
+    const files = PL.filter(g => g.type === 'file'), folders = PL.filter(g => g.type === 'folder');
+    let i = 0;
+    const fileItems = files.filter(g => !g.missing).map(g => g.items[0]);
+    const lost = files.filter(g => g.missing);
+    root.innerHTML = `<div class="tools"><span class="pl-note">Pretiahni sem ďalšie videá alebo priečinky. Nič sa nekopíruje ani nepresúva.</span><span class="grow"></span>${acts}
+        <button class="btn icon" data-pl="refresh" title="Načítať znova">${I.refresh}</button></div>
+      ${files.length ? `<section class="day"><h3>Videá <small>${plCount(fileItems.length)}</small></h3>
+        ${fileItems.length ? `<div class="grid">${fileItems.map(c => plCard(c, i++, c.path)).join('')}</div>` : ''}
+        ${lost.map(g => `<div class="pl-lost">${PL_FILE}<span><b>${esc(g.name)}</b> sa nenašiel (presunutý alebo vymazaný)</span><button class="btn small ghost" data-rm="${esc(g.path)}">Odobrať</button></div>`).join('')}</section>` : ''}
+      ${folders.map(g => `<section class="day pl-fold" data-fold="${esc(g.path)}">
+        <h3>${FOLDER_IC}<span class="pl-fn">${esc(g.name)}</span> <small>${g.missing ? 'priečinok sa nenašiel' : plCount(g.items.length + (g.more || 0))}</small><small class="pl-path">${esc(g.path)}</small>
+          <span class="grow"></span>${g.missing ? '' : `<button class="btn icon small ghost" data-open="${esc(g.path)}" title="Otvoriť v Prieskumníkovi">${I.folder}</button>`}<button class="btn icon small ghost" data-rm="${esc(g.path)}" title="Odobrať zo zoznamu (na disku sa nič nezmaže)">${I.x}</button></h3>
+        ${g.items.length ? `<div class="grid">${g.items.map(c => plCard(c, i++, g.path)).join('')}</div>` : g.missing ? '' : '<p class="pl-none">Žiadne videá (MP4, MOV, MKV, WebM).</p>'}
+        ${g.more ? `<p class="pl-none">Ukázaných je najnovších 500, ďalších ${g.more} otvoríš v Prieskumníkovi.</p>` : ''}</section>`).join('')}`;
+    root.scrollTop = sc;
+  }
+  function plGroupOf(c) { const g = PL && PL.find(x => x.items.some(y => y.path === c.path)); return g && g.type === 'folder' ? g.items : (PL || []).filter(x => x.type === 'file' && !x.missing).map(x => x.items[0]); }
+  let plLastOpen = 0;
+  function playExternal(c) {
+    if (Date.now() - plLastOpen < 600) return; plLastOpen = Date.now();
+    Player.open([{ ...c }], { library: () => plGroupOf(c).filter(x => !/\.mkv$/i.test(x.path)), external: true });
+  }
+  async function plAdd(r) {
+    if (!r) return;
+    PL = r.list;
+    if (r.skipped && r.skipped.length) toast('info', 'Niektoré súbory som vynechal', `${r.skipped.slice(0, 3).join(', ')}${r.skipped.length > 3 ? '…' : ''} nie je video (MP4, MOV, MKV, WebM) ani priečinok.`);
+    if (view !== 'player') go('player'); else renderPlayer();
+    // jedno video = rovno ho pusti
+    if (r.files.length === 1 && !r.folders.length) {
+      const c = PL.flatMap(g => g.items).find(x => x.path.toLowerCase() === r.files[0].toLowerCase());
+      if (c) playExternal(c);
+    }
+  }
+  $('#view-player').addEventListener('click', async e => {
+    const b = e.target.closest('[data-pl]');
+    if (b) {
+      if (b.dataset.pl === 'refresh') { loadPlayer(); return; }
+      try { await plAdd(await api.action('playerPick', { kind: b.dataset.pl })); } catch (er) { toast('error', 'Nepodarilo sa', er.message); }
+      return;
+    }
+    const rm = e.target.closest('[data-rm]');
+    if (rm) { PL = await api.action('playerRemove', { path: rm.dataset.rm }); renderPlayer(true); return; }
+    const op = e.target.closest('[data-open]');
+    if (op) { api.action('openExternal', { path: op.dataset.open }); return; }
+    const card = e.target.closest('.pcard');
+    if (card) { const c = PL.flatMap(g => g.items).find(x => x.path === card.dataset.path); if (c) playExternal(c); }
+  });
+  $('#view-player').addEventListener('contextmenu', e => {
+    const card = e.target.closest('.pcard'); if (!card) return;
+    e.preventDefault();
+    const c = PL.flatMap(g => g.items).find(x => x.path === card.dataset.path); if (!c) return;
+    const own = PL.some(g => g.type === 'file' && g.path === c.path);
+    UI.menu(pointAnchor(e.clientX, e.clientY), [
+      { label: 'Prehrať', v: 'play' }, { label: 'Ukázať v priečinku', v: 'reveal' }, { label: 'Otvoriť v inom prehrávači', v: 'ext' },
+      { sep: true }, { label: 'Pridať do knižnice (kópia)', v: 'import' },
+      ...(own ? [{ sep: true }, { label: 'Odobrať zo zoznamu', v: 'rm' }] : [])
+    ], async it => {
+      if (it.v === 'play') playExternal(c);
+      if (it.v === 'reveal') api.action('reveal', { path: c.path });
+      if (it.v === 'ext') api.action('openExternal', { path: c.path });
+      if (it.v === 'import') {
+        try { const r = await api.action('importClips', { paths: [c.path], folder: '' }); toast(r.failed.length ? 'error' : 'ok', r.failed.length ? 'Nepodarilo sa' : 'Pridané do knižnice', r.failed.length ? r.failed.join(', ') : `${c.name} je teraz aj v Klipy, originál ostal na mieste.`); }
+        catch (er) { toast('error', 'Import zlyhal', er.message); }
+      }
+      if (it.v === 'rm') { PL = await api.action('playerRemove', { path: c.path }); renderPlayer(true); }
+    });
+  });
+  addEventListener('focus', () => { if (view === 'player' && PL && $('#modalWrap').hidden) loadPlayer(true); });
+  /* pustenie súborov z Prieskumníka do Prehrávača (alebo na jeho tlačidlo vľavo) */
+  document.addEventListener('dragover', e => {
+    if (!fileDrag(e) || !toPlayer(e) || !$('#modalWrap').hidden) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'link';
+    $('#importHint') || document.body.insertAdjacentHTML('beforeend', '<div id="importHint" class="import-hint"><div><b></b><span></span></div></div>');
+    $('#importHint b').textContent = 'Pusti a prehraj'; $('#importHint span').textContent = 'Videá aj celé priečinky. Nič sa nekopíruje, súbory ostanú tam, kde sú.';
+    clearTimeout(window.__impT); window.__impT = setTimeout(() => { const h = $('#importHint'); if (h) h.remove(); }, 400);
+  });
+  document.addEventListener('drop', async e => {
+    if (!fileDrag(e) || !toPlayer(e) || !$('#modalWrap').hidden) return;
+    e.preventDefault();
+    const h = $('#importHint'); if (h) h.remove();
+    const paths = [...e.dataTransfer.files].map(f => api.pathFor ? api.pathFor(f) : '').filter(Boolean);
+    if (!paths.length) return;
+    try { await plAdd(await api.action('playerAdd', { paths })); } catch (er) { toast('error', 'Nepodarilo sa pridať', er.message); }
   });
   document.addEventListener('keydown', e => {
     if (view === 'clips' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && $('#modalWrap').hidden) { e.preventDefault(); const q = $('#q'); if (q) { q.focus(); q.select(); } }
@@ -1108,6 +1230,9 @@
     if (!t.on) return `<div class="status">Vypnutá</div>`;
     if (!live || S.engine.state === 'off') return `<div class="status">Buffer nebeží</div>`;
     const how = { id: 'podľa ID', name: 'podľa mena (ID sa zmenilo)', default: 'predvolené zariadenie', process: 'appka', foreground: 'hra v popredí' }[live.how] || '';
+    if (live.status === 'bound' && /^exclude/.test(live.how)) {
+      return `<div class="status ok"><b>Všetky appky okrem ${esc(voiceGen(live.name))}</b><span>· ${live.how === 'exclude' ? 'chat je vo vlastnej stope' : 'chat práve nebeží'}</span></div>`;
+    }
     if (live.status === 'bound') {
       const cls = live.how === 'default' && (t.deviceId || t.deviceName) ? 'warn' : 'ok';
       return `<div class="status ${cls}"><b>${esc(live.name || '—')}</b><span>· ${esc(how)}</span></div>`;
@@ -1144,7 +1269,7 @@
           <label class="toggle"><input type="checkbox" data-on ${t.on ? 'checked' : ''}></label></div>
         <div class="meter" data-meter="${t.id}">${'<i></i>'.repeat(32)}</div>
         ${statusLine(t, live)}
-        <div class="src">${src}${t.kind === 'device' ? `<div class="hint">${esc(L.hint)}</div>` : t.kind === 'process' ? `<div class="hint">${esc(L.hint)}</div>` : ''}</div>
+        <div class="src">${src}${t.kind === 'device' || t.kind === 'process' ? `<div class="hint">${esc(L.hint)}</div>` : ''}${t.id === 'system' ? noVoiceRow(t) : ''}</div>
         <div class="sync-row" title="Keď zvuk tejto stopy mešká za obrazom (napr. mikrofón cez VST pluginy), appka ho posunie dopredu.">
           <span>Oneskorenie</span>
           <button class="btn icon small" data-lat="-10" title="Menej o 10 ms">−</button><b data-latv>${latTxt(t.latency)}</b><button class="btn icon small" data-lat="10" title="Viac o 10 ms">+</button>
@@ -1153,11 +1278,12 @@
       </div>`;
     }).join('')}</div>
     <div class="box" style="margin-top:14px"><div class="row">
-      <div class="grow"><b>Stopa 1 = mix systému a mikrofónu</b><span>Prehrávače a Discord hrajú len prvú stopu. Takto v nej budeš počuť všetko, ostatné stopy ostanú zvlášť na strih.</span></div>
+      <div class="grow"><b>Stopa 1 = mix ${voiceApp() ? 'systému, chatu a mikrofónu' : 'systému a mikrofónu'}</b><span>Prehrávače a Discord hrajú len prvú stopu. Takto v nej budeš počuť všetko, ostatné stopy ostanú zvlášť na strih.</span></div>
       <label class="toggle"><input type="checkbox" id="mixTrack" ${s.mixTrack ? 'checked' : ''}></label></div></div>`;
     $$('[data-on]', root).forEach(cb => cb.addEventListener('change', () => setTrack(cb.closest('[data-track]').dataset.track, { on: cb.checked })));
     $$('[data-refresh]', root).forEach(b => b.addEventListener('click', async () => { b.disabled = true; await api.action('refreshDevices'); b.disabled = false; toast('ok', 'Načítané', `${S.devices.render.length} výstupov, ${S.devices.capture.length} vstupov, ${S.sessions.length} appiek so zvukom`); }));
     $('#mixTrack', root).addEventListener('change', e => save({ mixTrack: e.target.checked }));
+    const nv = $('#sysNoVoice', root); if (nv) nv.addEventListener('change', e => save({ sysNoVoice: e.target.checked }));
     // oneskorenie stopy: ukladá sa až po chvíli (každá zmena reštartuje buffer)
     $$('[data-lat]', root).forEach(b => b.addEventListener('click', () => {
       const card = b.closest('[data-track]'), id = card.dataset.track, t = S.settings.tracks.find(x => x.id === id);
@@ -1257,6 +1383,25 @@
     w = clapWidget(m.querySelector('[data-host]'), { closeBtn: true, onDone: () => { if (view === 'audio') renderAudio(); } });
   }
   window.App = Object.assign(window.App || {}, { clapWidget });
+  /* hlasový chat (stopa Discord) sa vynechá zo Systému → vráti jeho exe, inak '' (rovnako ako engine) */
+  function voiceApp() {
+    const s = S.settings, sys = s.tracks.find(t => t.id === 'system'), v = s.tracks.find(t => t.id === 'discord');
+    if (s.sysNoVoice === false || !sys || !sys.on || sys.kind !== 'device' || !v || !v.on || v.kind !== 'process' || !v.exe) return '';
+    return v.exe;
+  }
+  const voiceGen = exe => { const n = String(exe || '').replace(/\.exe$/i, ''); return /^discord$/i.test(n) ? 'Discordu' : n; }; // „bez Discordu“
+  // virtuálne mixéry (Sonar, Voicemeeter…) posielajú zvuk appiek ďalej vlastným procesom → zvuk bez chatu by bol dvakrát
+  const VIRTUAL_MIXER = /sonar|voicemeeter|vb-audio|wave ?link|nahimic|fxsound/i;
+  function noVoiceRow(t) {
+    const v = S.settings.tracks.find(x => x.id === 'discord');
+    if (!v || v.kind !== 'process' || !v.exe) return '';
+    const app = v.exe.replace(/\.exe$/i, ''), on = S.settings.sysNoVoice !== false;
+    const mixer = on && (S.devices.render || []).find(d => VIRTUAL_MIXER.test(d.name));
+    return `<label class="sys-novoice"><span><b>Bez ${esc(voiceGen(v.exe))}</b><small>${!v.on ? `Platí, keď zapneš stopu ${esc(v.name)}.` : on
+      ? `${esc(app)} bude len vo svojej stope. Systém potom berie zvuk všetkých appiek okrem neho, na zariadení nezáleží.`
+      : `${esc(app)} bude aj v tejto stope.`}${mixer ? ` <em>Máš ${esc(mixer.name.split(/[(\-]/)[0].trim())}: ak je zvuk v tejto stope dvakrát, toto vypni.</em>` : ''}</small></span>
+      <span class="toggle sm"><input type="checkbox" id="sysNoVoice" ${on ? 'checked' : ''}></span></label>`;
+  }
   function hasMix() { const on = S.settings.tracks.filter(t => t.on).map(t => t.id); return on.includes('system') && on.includes('mic'); }
   async function pickApp(t, it) {
     if (it.v === '__fg') return setTrack(t.id, { kind: 'foreground' });
@@ -1568,7 +1713,7 @@
         ${row('Farba', '', `<div class="swatches">${accents.map(a => `<button style="--sw:${a}" data-accent="${a}" class="${a === s.accent ? 'on' : ''}" aria-label="${a}"></button>`).join('')}</div>`)}`)}
 
         ${setCard('system', 'power', 'Windows', 'Ako sa appka správa so systémom.',
-        `${row('Spustiť s Windowsom', 'Skryto v lište vedľa hodín, ako to máš teraz s OBS.', toggle('launchAtLogin', s.launchAtLogin))}
+        `${row('Spustiť s Windowsom', 'Skryto v lište vedľa hodín, buffer beží hneď po zapnutí PC.', toggle('launchAtLogin', s.launchAtLogin))}
         ${row('Zavrieť do lišty', 'Krížik okno len skryje, buffer beží ďalej.', toggle('closeToTray', s.closeToTray))}
         ${row('Notifikácie Windowsu', s.overlay !== false ? 'Pri uložení clipu stačí overlay, notifikácia príde len pri chybe.' : 'Keď sa clip uloží a okno nie je vpredu, aj pri chybe.', toggle('notify', s.notify))}`)}
 
@@ -1677,6 +1822,7 @@
     if (view === 'clips') { const quiet = !!lastSig; lastSig = clipsSig(); lastFavN = favCount(); renderClips(quiet); }
     else if (view === 'projects') { if (!$('#view-projects').childElementCount || projDirty) renderProjects(); }
     else if (view === 'audio') renderAudio();
+    else if (view === 'player') { renderPlayer(); if (PL) loadPlayer(true); } // priečinky sa mohli medzitým zmeniť
     else renderSettings();
   }
   // počas písania v poli neprekresľuj nastavenia (stratil by sa fokus)
@@ -1703,7 +1849,7 @@
         lastFavN = favCount(); clearTimeout(favT);
         favT = setTimeout(() => { if (view === 'clips' && !busy()) { const sc = $('#view-clips'), top = sc.scrollTop; renderClips(true); sc.scrollTop = top; } }, 700);
       } else { patchThumbs(); $$('#view-clips .clip').forEach(el => { const c = S.clips.find(x => x.path === el.dataset.path); if (c && el.classList.contains('is-fav') !== !!c.fav) el.classList.toggle('is-fav', !!c.fav); }); }
-    } else if (view === 'audio') renderAudio(); else renderSettings();
+    } else if (view === 'audio') renderAudio(); else if (view === 'settings') renderSettings();
   });
   // okno v pozadí: zastav nekonečné animácie (pulzujúce bodky, pásik buffra)
   const setIdle = () => document.body.classList.toggle('idle', document.hidden || !document.hasFocus());
@@ -1751,6 +1897,7 @@
     if (ev.type === 'sound' && ev.name === 'saved') { eyeAnim('wink'); window.dispatchEvent(new Event('lat-saved')); }
     // zvuky hrá hlavný proces cez overlay (fungujú aj so zatvoreným oknom), okno len žmurkne
     if (ev.type === 'update') { S.update = ev.status; renderUpdPill(); if (view === 'settings' && !busy()) renderSettings(); }
+    if (ev.type === 'thumbs' && view === 'player') { clearTimeout(plT); plT = setTimeout(() => loadPlayer(true), 300); }
     if (ev.type === 'maximized') $('#winMax').classList.toggle('is-max', ev.value);
     else if (ev.type === 'open') { const c = S && S.clips.find(x => x.path === ev.path); if (c) { go('clips'); openEditor([c]); } }
   });

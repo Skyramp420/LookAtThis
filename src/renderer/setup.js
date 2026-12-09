@@ -76,17 +76,17 @@ window.Setup = (function () {
       const tr = Object.fromEntries(s().tracks.map(t => [t.id, t]));
       return `<h2>Zvuk</h2><p class="su-muted">Každá stopa ide do klipu zvlášť. Pusti si niečo a povedz pár slov do mikrofónu, merače by sa mali hýbať.</p>
         <div class="su-trks">
-          ${trackRow(tr.system, 'Čo počuješ', 'Slúchadlá alebo reproduktory, na ktorých počúvaš (pri Sonare tvoje skutočné slúchadlá).')}
+          ${trackRow(tr.system, 'Čo počuješ', 'Slúchadlá alebo reproduktory, na ktorých počúvaš.')}
           ${trackRow(tr.mic, 'Mikrofón', 'Tvoj hlas vo vlastnej stope.')}
           ${trackRow(tr.game, 'Hra', 'Zvuk hry v popredí sa chytí sám, aj z nainštalovaných hier v okne.')}
-          ${trackRow(tr.discord, 'Discord', 'Hlasový chat zvlášť, aby si ho mohol pri strihu stlmiť.')}
+          ${trackRow(tr.discord, 'Discord', 'Hlasový chat zvlášť, aby si ho mohol pri strihu stlmiť. V stope Čo počuješ už nebude.')}
         </div>`;
     }
     let clap = null;
     function sync() {
       const mic = s().tracks.find(t => t.id === 'mic') || {};
       return `<h2>Synchronizácia mikrofónu</h2>
-        <p class="su-muted">Ak máš mikrofón cez VST pluginy, Sonar alebo potlačenie šumu, jeho zvuk môže za obrazom trochu meškať. Za 10 sekúnd to zmeriam: appka zahrá 8 úderov, prvé 4 počúvaj, pri ďalších 4 <b>tlesni presne s úderom</b>.</p>
+        <p class="su-muted">Ak máš mikrofón cez VST pluginy, virtuálny mixér alebo potlačenie šumu, jeho zvuk môže za obrazom trochu meškať. Za 10 sekúnd to zmeriam: appka zahrá 8 úderov, prvé 4 počúvaj, pri ďalších 4 <b>tlesni presne s úderom</b>.</p>
         ${mic.on === false ? '<p class="su-muted">Mikrofón máš vypnutý, tento krok môžeš preskočiť.</p>' : ''}
         <div class="su-clap" id="suClap"></div>
         <p class="su-muted small">Nechceš? Klikni Ďalej. Spraviť to môžeš kedykoľvek v Zvuk → Mikrofón → Zistiť tlieskaním.${mic.latency ? ` Teraz je nastavené ${mic.latency} ms.` : ''}</p>`;
