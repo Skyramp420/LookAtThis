@@ -86,7 +86,7 @@ function analyze(sys, mic, rate, { interval = 600, count = 8, clapFrom = 4, tick
   const claps = onsets(highpass(mic, rate), rate, { rel: 0.25, gapMs: 200 }).filter(c => c > lo && c < hi);
   if (claps.length < 2) {
     return db < -42
-      ? { ok: false, reason: 'quiet', micDb: db, msg: `Mikrofón počas tlieskania skoro nič nenahral (najviac ${db} dB). Ak máš zapnuté potlačenie šumu (NVIDIA Broadcast, Krisp, ClearCast v Sonare…), tlesknutia často úplne odfiltruje. Skús ho na chvíľu vypnúť, alebo skontroluj, či je v stope Mikrofón správne zariadenie.` }
+      ? { ok: false, reason: 'quiet', micDb: db, msg: `Mikrofón počas tlieskania skoro nič nenahral (najviac ${db} dB). Ak máš zapnuté potlačenie šumu (NVIDIA Broadcast, Krisp a podobné), tlesknutia často úplne odfiltruje. Skús ho na chvíľu vypnúť, alebo skontroluj, či je v stope Mikrofón správne zariadenie.` }
       : { ok: false, reason: 'claps', micDb: db, msg: `Mikrofón niečo nahral (najviac ${db} dB), ale nenašiel som v tom ostré tlesknutia. Tlieskaj kratšie a ostrejšie, alebo na chvíľu vypni potlačenie šumu či kompresor.` };
   }
   // nájdi stálu odchýlku, pri ktorej sedí najviac tlesknutí na údery (odolné voči falošným nábehom)

@@ -1,5 +1,5 @@
 /*
- * fxaudio.exe — malý pomocník pre ClipIt, ktorý zachytáva zvuk cez WASAPI.
+ * fxaudio.exe — malý pomocník pre LookAtThis, ktorý zachytáva zvuk cez WASAPI.
  *
  *   fxaudio list                        -> JSON so zariadeniami (výstupy aj vstupy)
  *   fxaudio sessions                    -> JSON s appkami, ktoré práve majú zvuk
@@ -15,6 +15,9 @@
  *   --foreground             zvuk z hry v popredí (fullscreen / borderless okno)
  *   --games a.exe,b.exe      tieto appky ber ako hry, aj keď nie sú na celú obrazovku
  *   --exclude a.exe,b.exe    tieto appky v režime --foreground nikdy neber
+ *   --without app.exe        systémový zvuk BEZ tejto appky (napr. Discord, ktorý má vlastnú stopu);
+ *                            zachytáva všetky appky okrem nej (process loopback, režim exclude). Keď to
+ *                            Windows nevie, použije sa obyčajný loopback zariadenia z --device/--name.
  *
  * Výstup je vždy súvislý: keď nič nehrá alebo zariadenie zmizne, píše ticho,
  * takže sa zvuk v klipe nikdy nerozíde s obrazom. Na stderr idú JSON riadky
@@ -65,6 +68,7 @@ typedef struct { DWORD TargetProcessId; DWORD ProcessLoopbackMode; } PROC_LOOPBA
 typedef struct { DWORD ActivationType; PROC_LOOPBACK_PARAMS p; } ACTIVATION_PARAMS;
 #define ACTIVATION_TYPE_PROCESS_LOOPBACK 1
 #define LOOPBACK_MODE_INCLUDE_TREE 0
+#define LOOPBACK_MODE_EXCLUDE_TREE 1
 typedef HRESULT (WINAPI *PFN_ActivateAudioInterfaceAsync)(LPCWSTR, REFIID, PROPVARIANT *, IActivateAudioInterfaceCompletionHandler *, IActivateAudioInterfaceAsyncOperation **);
 
 /* ---------------------------------------------------------------- pomôcky */
@@ -304,11 +308,11 @@ static HRESULT STDMETHODCALLTYPE h_done(IActivateAudioInterfaceCompletionHandler
 }
 static IActivateAudioInterfaceCompletionHandlerVtbl g_hvt = { h_qi, h_addref, h_release, h_done };
 
-static IAudioClient *activate_process_loopback(DWORD pid) {
+static IAudioClient *activate_process_loopback(DWORD pid, DWORD loopMode) {
   static PFN_ActivateAudioInterfaceAsync fn;
   if (!fn) { HMODULE m = LoadLibraryW(L"Mmdevapi.dll"); if (m) fn = (PFN_ActivateAudioInterfaceAsync)GetProcAddress(m, "ActivateAudioInterfaceAsync"); }
   if (!fn) { ev("error", L"ActivateAudioInterfaceAsync chýba (treba Windows 10 2004+ / 11)", "noapi"); return NULL; }
-  ACTIVATION_PARAMS ap = { ACTIVATION_TYPE_PROCESS_LOOPBACK, { pid, LOOPBACK_MODE_INCLUDE_TREE } };
+  ACTIVATION_PARAMS ap = { ACTIVATION_TYPE_PROCESS_LOOPBACK, { pid, loopMode } };
   PROPVARIANT pv; PropVariantInit(&pv);
   pv.vt = VT_BLOB; pv.blob.cbSize = sizeof ap; pv.blob.pBlobData = (BYTE *)&ap;
   Handler *h = calloc(1, sizeof *h);
@@ -556,10 +560,12 @@ int main(void) {
   const wchar_t *games = arg(argc, argv, L"--games");
   const wchar_t *exclude = arg(argc, argv, L"--exclude");
   const wchar_t *epochFile = arg(argc, argv, L"--epoch-file");
+  const wchar_t *without = arg(argc, argv, L"--without");
   int useDefault = flag(argc, argv, L"--default");
   int foreground = flag(argc, argv, L"--foreground");
   EDataFlow flow = (flowS && wcscmp(flowS, L"capture") == 0) ? eCapture : eRender;
-  int mode = foreground ? 2 : procExe ? 1 : 0; /* 0 zariadenie, 1 proces, 2 popredie */
+  /* 0 zariadenie, 1 proces, 2 popredie, 3 všetko okrem appky (systém bez Discordu) */
+  int mode = foreground ? 2 : procExe ? 1 : (without && *without && flow == eRender) ? 3 : 0;
   DWORD selfPid = GetCurrentProcessId();
 
   HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -622,9 +628,20 @@ int main(void) {
           if (SUCCEEDED(IMMDevice_Activate(d, &IID_IAudioClient_, CLSCTX_ALL, NULL, (void **)&c)) && src_start(&src, c, flow == eRender, 1)) ev_dev(got, how, d);
           IMMDevice_Release(d);
         } else ev("missing", devName ? devName : L"", "device");
+      } else if (mode == 3) {
+        /* appka nebeží → vylúčime samých seba (nič nehráme), takže prídu všetky appky */
+        DWORD pid = find_root_pid(without);
+        IAudioClient *c = activate_process_loopback(pid ? pid : selfPid, LOOPBACK_MODE_EXCLUDE_TREE);
+        if (c && src_start(&src, c, 1, 0)) { boundPid = pid; ev("bound", without, pid ? "exclude" : "exclude-wait"); }
+        else {
+          /* starší Windows: obyčajný loopback zariadenia (appka v ňom potom bude) */
+          if (c) src_close(&src);
+          ev("fallback", without, "exclude");
+          mode = 0; lastTry = 0;
+        }
       } else if (mode == 1) {
         DWORD pid = find_root_pid(procExe);
-        if (pid) { IAudioClient *c = activate_process_loopback(pid); if (c && src_start(&src, c, 1, 0)) { boundPid = pid; ev("bound", procExe, "process"); } }
+        if (pid) { IAudioClient *c = activate_process_loopback(pid, LOOPBACK_MODE_INCLUDE_TREE); if (c && src_start(&src, c, 1, 0)) { boundPid = pid; ev("bound", procExe, "process"); } }
         else ev("missing", procExe, "process");
       }
     }
@@ -640,12 +657,18 @@ int main(void) {
         DWORD root = isGame ? root_of(pid) : 0;
         if (isGame && root != boundPid) {
           src_close(&src);
-          IAudioClient *c = activate_process_loopback(root);
+          IAudioClient *c = activate_process_loopback(root, LOOPBACK_MODE_INCLUDE_TREE);
           if (c && src_start(&src, c, 1, 0)) { boundPid = root; ev("bound", exe, "foreground"); }
           else boundPid = 0;
         }
       }
       if (boundPid && !alive(boundPid)) { src_close(&src); boundPid = 0; ev("missing", L"", "foreground"); }
+    }
+    /* systém bez appky: appka sa zapla alebo vypla → napoj nanovo, nech je vylúčená presne ona */
+    if (mode == 3 && src.client && tick - lastTry > 2000) {
+      lastTry = tick;
+      int rebind = boundPid ? !alive(boundPid) : find_root_pid(without) != 0;
+      if (rebind) { src_close(&src); boundPid = 0; lastTry = 0; }
     }
     if (mode == 1 && boundPid && tick - lastTry > 2000) {
       lastTry = tick;

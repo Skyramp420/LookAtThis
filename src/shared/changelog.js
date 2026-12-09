@@ -1,6 +1,13 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.1.0', items: [
+      'Nová záložka Prehrávač: pretiahni do nej hocijaké video alebo celý priečinok a prehráš ho so všetkými zvukovými stopami (dá sa aj strihať). Nič sa nekopíruje ani nepresúva, súbory ostanú tam, kde sú. Video stačí pustiť aj na tlačidlo Prehrávač vľavo.',
+      'Discord už nie je aj v stope Systém: hlasový chat je len vo svojej stope a v strihu nemusíš nič stlmovať. Mix v prvej stope ho stále obsahuje. Vypneš to v Zvuk → Systém → Bez Discordu.',
+      'Klipy sa otvárajú rýchlejšie: v plnej kvalite náhľadu sa už nerobí náhľadová kópia (vyrobí sa len pri rýchlom náhľade v 720p) a priebeh zvuku na časovej osi sa dokreslí, až keď je hotový. Plná kvalita je teraz predvolená.',
+      'Premenovanie hneď po otvorení klipu už nezlyhá: appka súbor najprv pustí.',
+      'Texty v appke sú všeobecnejšie, aby sedeli každému, nielen s konkrétnym nastavením zvuku.'
+    ] },
     { v: '1.0.46', items: [
       'Dĺžka prechodu myšou: pri prechode medzi klipmi potiahni okraj jeho pásu na časovej osi a prechod sa predĺži alebo skráti.',
       'Prehľadnejšia animácia v inšpektore: pod hodnotami je jedno tlačidlo „Animovať od tohto miesta“. Po zapnutí stačí posunúť hlavu inam a zmeniť hodnoty. Priebeh pohybu (plynulo, rozbeh, skok…) vyberieš jedným klikom pre úsek, v ktorom práve si, a krivku otvoríš tlačidlom Krivka.',

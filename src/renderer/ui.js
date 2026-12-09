@@ -289,7 +289,9 @@ window.UI = (function () {
 
   /* ---------- plynulé prehrávanie v editoroch ----------
      smoothSeek: pri ťahaní po osi sa skoky nezhromažďujú — kým video hľadá, pamätá si len posledný cieľ.
-     useProxy: keď je hotová náhľadová kópia (720p, kľúčová snímka každých 0,25 s), video sa na ňu potichu prepne. */
+     useProxy: keď je hotová náhľadová kópia (720p, kľúčová snímka každých 0,25 s), video sa na ňu potichu prepne.
+     Kópia sa robí LEN pri rýchlom náhľade. V plnej kvalite (predvolené) sa nič nekóduje: video hrá hneď
+     a súbor nedrží otvorený žiadny ffmpeg (dá sa hneď premenovať). */
   function smoothSeek(v, time) {
     if (!v) return;
     v._want = time;
@@ -301,31 +303,38 @@ window.UI = (function () {
     }
     if (!v.seeking) { v._target = time; try { v.currentTime = time; } catch (e) { } }
   }
-  /* náhľad v plnej kvalite (bez proxy) — voľba si pamätá */
-  const previewFull = () => { try { return localStorage.getItem('previewFull') === '1'; } catch (e) { return false; } };
+  /* náhľad v plnej kvalite (bez proxy) — voľba si pamätá, predvolene zapnutá */
+  const previewFull = () => { try { return localStorage.getItem('previewFull') !== '0'; } catch (e) { return true; } };
   function swapSrc(v, file) {
     if (v._dead) return; // editor sa medzitým zavrel
     const keep = v.currentTime, wasPlaying = !v.paused, rate = v.playbackRate;
     v.src = fileUrl(file);
     v.addEventListener('loadedmetadata', () => { if (v._dead) return; try { v.currentTime = keep; } catch (e) { } v.playbackRate = rate; if (wasPlaying) v.play().catch(() => { }); }, { once: true });
   }
-  function useProxy(v, file) {
-    if (!v || !file || !window.api) return Promise.resolve(false);
-    v._orig = file;
+  function fetchProxy(v, file) {
     // najprv nech sa načíta originál (jeho rozmery a dĺžka), až potom prepínaj — inak by editor prevzal rozmery kópie
     const ready = v.readyState >= 1 ? Promise.resolve() : new Promise(r => { v.addEventListener('loadedmetadata', r, { once: true }); v.addEventListener('error', r, { once: true }); });
+    v._pxBusy = true;
     return Promise.all([api.action('proxy', { path: file }), ready]).then(([px]) => {
-      if (!px || !v.isConnected || v._dead) return false;
+      if (!px || !v.isConnected || v._dead || v._orig !== file) return false;
       v._proxy = px;
       if (!previewFull()) { swapSrc(v, px); v._usingProxy = true; }
       return true;
-    }).catch(() => false);
+    }).catch(() => false).finally(() => { v._pxBusy = false; });
+  }
+  function useProxy(v, file) {
+    if (!v || !file || !window.api) return Promise.resolve(false);
+    v._orig = file;
+    if (previewFull()) return Promise.resolve(false); // plná kvalita: kópia netreba, vyrobí sa až po prepnutí
+    return fetchProxy(v, file);
   }
   /* prepnutie náhľadu všetkých videí medzi rýchlou kópiou a plnou kvalitou */
   function setPreviewFull(videos, full) {
     try { localStorage.setItem('previewFull', full ? '1' : '0'); } catch (e) { }
     for (const v of videos) {
-      if (!v || !v._proxy || !v._orig) continue;
+      if (!v || !v._orig) continue;
+      // kópia ešte nie je: pri prepnutí na rýchly náhľad ju vyrob (video sa na ňu prepne samo, keď bude hotová)
+      if (!v._proxy) { if (!full && !v._pxBusy && !v._dead) fetchProxy(v, v._orig); continue; }
       if (full && v._usingProxy) { swapSrc(v, v._orig); v._usingProxy = false; }
       else if (!full && !v._usingProxy) { swapSrc(v, v._proxy); v._usingProxy = true; }
     }

@@ -314,6 +314,11 @@ body.idle *, body.idle *::before, body.idle *::after { animation-play-state: pau
 .track .src .line { display: flex; align-items: center; gap: 8px; }
 .track .src .line .pb { flex: 1; }
 .track .src .hint { font-size: 12px; color: var(--faint); }
+.sys-novoice { display: flex; align-items: center; gap: 12px; justify-content: space-between; background: var(--well); border-radius: 9px; padding: 9px 11px; cursor: pointer; }
+.sys-novoice > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sys-novoice b { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.sys-novoice small { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.sys-novoice em { font-style: normal; color: var(--amber); }
 .note { display: flex; gap: 12px; background: var(--well); border-radius: 12px; padding: 13px 15px; margin-top: 16px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 .note svg { width: 18px; height: 18px; color: var(--accent); flex: none; margin-top: 1px; }
 .note b { color: var(--text); font-weight: 600; }
@@ -1364,3 +1369,23 @@ button.kbd.listening { background: color-mix(in srgb, var(--accent) 22%, transpa
 .xs-acts .btn svg { width: 15px; height: 15px; }
 .xs .cmp-check path { animation-delay: .12s; }
 .xs-out { animation: fadeout .18s ease both; }
+
+/* záložka Prehrávač: cudzie videá a priečinky (len odkazy) */
+#view-player.quiet .clip { animation: none; }
+.pcard { cursor: pointer; }
+.pcard .thumb .kind, .clip.pcard:hover .thumb .kind, body.selecting .pcard .thumb .kind { left: 7px; }
+.pl-empty { padding-top: 90px; }
+.pl-empty .pl-acts { display: flex; gap: 8px; justify-content: center; margin-top: 14px; }
+.pl-note { font-size: 12.5px; color: var(--faint); }
+.pl-fold h3 { align-items: center; }
+.pl-fold h3 > svg { width: 17px; height: 17px; color: var(--accent); flex: none; }
+.pl-fold h3 .pl-fn { color: var(--text); }
+.pl-fold h3 .pl-path { font: 500 11.5px var(--body); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pl-fold h3 .grow { flex: 1; }
+.pl-fold h3 .btn.icon.small { padding: 5px; }
+.pl-fold h3 .btn svg { width: 14px; height: 14px; }
+.pl-none { font-size: 12.5px; color: var(--faint); margin: 4px 2px 0; }
+.pl-lost { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: var(--well); font-size: 12.5px; color: var(--muted); }
+.pl-lost svg { width: 16px; height: 16px; color: var(--faint); flex: none; }
+.pl-lost span { flex: 1; min-width: 0; }
+.pl-lost b { color: var(--text); font-weight: 600; }

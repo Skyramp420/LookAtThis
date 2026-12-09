@@ -1,6 +1,6 @@
 # LookAtThis
 
-*„Pozri sa na to.“* Ľahký replay buffer a nahrávanie obrazovky. Robí to isté, čo ti doteraz robil skrytý OBS, ale so zvukom, ktorý SteelSeries Sonar nerozbije. Vyzerá ako WorkingOnIt (téma Čistá).
+*„Pozri sa na to.“* Ľahký replay buffer a nahrávanie obrazovky pre Windows. Beží potichu na pozadí, jednou skratkou uloží posledné sekundy hry a každý zvuk (hra, hlasový chat, mikrofón, systém) dá do vlastnej stopy. K tomu jednoduchý editor a prehrávač hocijakých videí so všetkými zvukovými stopami.
 
 ## Inštalácia
 
@@ -12,7 +12,7 @@ Ako vydať novú verziu, je v [VYDANIE.md](VYDANIE.md).
 
 1. Dvojklik na **`Spustit.bat`**. Pri prvom spustení sa asi minútu inštaluje, potom sa appka otvorí.
 2. Prejdi **sprievodcu** (skratky, zvuk so živými meračmi, výkon podľa tvojho PC, priečinok a overlay). Znova ho spustíš v Nastavenia → O appke.
-3. Vypni v OBS spúšťanie s Windowsom, nech sa dve appky nebijú o GPU a zvuk.
+3. Ak máš iný nahrávací program (OBS, ShadowPlay, Xbox Game Bar), vypni v ňom replay buffer, nech sa dve appky nebijú o grafiku a disk.
 
 Normálnu inštalačku s ikonkou v Štarte urobí `Vytvorit-instalacku.bat` (výsledok je v priečinku `dist`).
 
@@ -28,9 +28,11 @@ Normálnu inštalačku s ikonkou v Štarte urobí `Vytvorit-instalacku.bat` (vý
 | **Krátky clip** | Druhá skratka (nastavíš v Nastavenia → Skratky) uloží len posledných 10 až 30 s |
 | **Náhľad** | Prejdi myšou po karte klipu a video sa pretáča podľa polohy myši |
 | **Import** | Pretiahni videá z Prieskumníka do appky (alebo na priečinok vľavo) a skopírujú sa do knižnice |
+| **Prehrávač** | Záložka *Prehrávač*: pretiahni do nej hocijaké video (MP4, MOV, MKV, WebM) alebo celý priečinok, prípadne *Otvoriť video…* / *Pridať priečinok…*. Nič sa nekopíruje ani nepresúva, appka si pamätá len odkaz. Video sa prehrá so všetkými zvukovými stopami a dá sa aj strihať (výsledok ide do knižnice, originál ostane). Jedno video stačí pustiť aj na tlačidlo *Prehrávač* vľavo |
 | **Upratovanie** | Nastavenia → Clipy: keď klipy zaberú viac ako 20 až 200 GB, najstaršie idú do Koša. Obľúbené a klipy v priečinkoch sa nikdy nemažú |
 | **Hľadanie** | `Ctrl+F`. Hľadá v názve, hre, type aj dátume a nevadí mu diakritika. Výrazy sa dajú kombinovať: `dnes`, `včera`, `pondelok`, `16.10.`, `>30s`, `<2m`, `hra:valorant`, `typ:nahrávka`, `typ:strih`, `obľúbené` |
 | **Zdieľanie** | Pravý klik → *Zmenšiť* (20 MB, 10 MB, Nitro Basic 50 MB alebo vlastná veľkosť). Rozlíšenie a fps sa vyberú samy podľa dĺžky klipu a výsledok sa skopíruje do schránky, v Discorde stačí `Ctrl+V`. Klip môžeš z knižnice aj rovno pretiahnuť myšou do Discordu |
+| **Plná kvalita náhľadu** | Predvolene editor hrá pôvodný súbor, takže sa otvorí hneď a nič sa navyše nekóduje. Keď pod náhľadom vypneš *Plná kvalita*, prepne sa na rýchlu 720p kópiu (rýchlejšie skoky na slabšom PC). Kópia sa robí len vtedy |
 | **Editor** | Vľavo náhľad, vpravo panel s kartami *Text*, *Úsek* a *Zvuk*, dole časová os s filmovým pásom a priebehom zvuku. Najrýchlejší strih: posuň prehrávanie a stlač `Q` (odstrihne začiatok) alebo `W` (odstrihne koniec). `S` rozdelí úsek, okraje úseku orežeš ťahaním, úseky preusporiadaš ťahaním, *Pridať klip* pridá ďalší klip na koniec. Okraje sa prichytávajú (magnet, `N`). Všetky skratky ukáže ikonka klávesnice alebo `?` |
 | **Úsek** | Klik na úsek otvorí kartu *Úsek*: rýchlosť (0,25× až 2×), roztmievanie a stmievanie, orezanie po miesto prehrávania, duplikovanie a návrat k celému klipu |
 | **Na výšku** | Hore v editore prepni formát na *9:16* (TikTok, Shorts, Reels), *1:1* alebo *4:5*. Video v náhľade ťaháš do strán a vyberáš, čo bude vidieť. Každý úsek môže mať výrez inde: rozdeľ klip (`S`) a posuň výrez za akciou. V karte *Úsek* je aj mapka výrezu a tlačidlá Vľavo / Stred / Vpravo |
@@ -41,24 +43,25 @@ Normálnu inštalačku s ikonkou v Štarte urobí `Vytvorit-instalacku.bat` (vý
 | **Slabší PC** | *Úsporný režim* (Nastavenia → Video) zníži fps na 30, rozlíšenie na max. 1080p (bez HW enkodéra 720p) a odľahčí enkodér. Na *Automaticky* sa zapne sám, keď má PC 4 jadrá a menej, menej ako 8 GB RAM alebo žiadny HW enkodér |
 | **Na pozadí** | Krížik okno len skryje. Appka beží v lište vedľa hodín a s Windowsom sa spúšťa skrytá |
 
-Clip má názov podľa hry, napríklad `VALORANT-Win64-Shipping 2026-10-16 20-15-01.mp4`. Ukladá sa do `Videá\LookAtThis`. Nastavenia zo starého ClipItu sa pri prvom spustení prenesú samy a staré klipy zostanú tam, kde boli (priečinok sa nemení).
+Clip má názov podľa hry, napríklad `VALORANT 2026-10-16 20-15-01.mp4`. Ukladá sa do `Videá\LookAtThis` (zmeníš v Nastaveniach).
 
 ## Zvukové stopy v clipe
 
-1. **Mix (systém + mikrofón)**: aby si v bežnom prehrávači a na Discorde počul všetko. Dá sa vypnúť.
-2. **Systém**: loopback zariadenia, na ktorom počúvaš (slúchadlá za Sonarom)
+1. **Mix (všetko)**: systém, hlasový chat a mikrofón dokopy, aby si v bežnom prehrávači a na Discorde počul všetko. Dá sa vypnúť.
+2. **Systém**: všetko, čo počuješ, **okrem hlasového chatu** (ten má vlastnú stopu, takže v strihu nie je dvakrát). Vypneš to v *Zvuk → Systém → Bez Discordu*, potom je to obyčajný loopback zariadenia, na ktorom počúvaš.
 3. **Hra**: len zvuk hry. Automaticky sa chytí appka v popredí na celú obrazovku alebo borderless.
-4. **Discord**: len hlasový chat
+4. **Discord**: len hlasový chat (appku vieš zmeniť, napr. na TeamSpeak)
 5. **Mikrofón**
 
 V DaVinci Resolve aj Premiere sa každá stopa naimportuje zvlášť a s názvom.
 
 **Keď mikrofón mešká za obrazom** (napríklad cez VST pluginy): v *Zvuk → Mikrofón → Zistiť tlieskaním* appka zahrá 8 úderov, pri posledných 4 tleskneš. Tiky sa nahrajú do stopy Systém, tlesknutia do mikrofónu a z rozdielu sa nastaví oneskorenie (dá sa doladiť tlačidlami − / + pri každej stope). V editore má každá stopa v karte *Zvuk* tlačidlo ⇆ na posun konkrétneho klipu.
 
-## Prečo to Sonar nerozbije
+## Prečo sa zvuk nerozbije
 
-- **Zariadenia sa hľadajú podľa ID, nie podľa poradia.** Keď ID zmizne (napríklad po aktualizácii Sonaru), LookAtThis nájde zariadenie podľa mena, nové ID si uloží a ukáže ti o tom upozornenie. Keď nenájde ani meno, použije predvolené zariadenie a dá ti vedieť.
-- **Hra a Discord sa chytajú priamo z procesu** (Windows process loopback). Je im jedno, na ktorý virtuálny výstup ich Sonar pošle.
+- **Zariadenia sa hľadajú podľa ID, nie podľa poradia.** Keď ID zmizne (napríklad po aktualizácii ovládača alebo virtuálneho mixéra), LookAtThis nájde zariadenie podľa mena, nové ID si uloží a ukáže ti o tom upozornenie. Keď nenájde ani meno, použije predvolené zariadenie a dá ti vedieť.
+- **Hra a hlasový chat sa chytajú priamo z procesu** (Windows process loopback). Je im jedno, na ktorý výstup ich pošleš. Stopa Systém bez chatu funguje rovnako, len naopak: berie všetky appky okrem chatu.
+- **Virtuálne mixéry** (SteelSeries Sonar, Voicemeeter a pod.) posielajú zvuk appiek ďalej vlastným procesom. Ak je pri nich zvuk v stope Systém dvakrát, vypni *Bez Discordu* a vyber v stope Systém skutočné slúchadlá.
 - Keď zariadenie alebo appka zmizne, do stopy sa píše ticho. Zvuk sa tak nikdy nerozíde s obrazom a nahrávanie nespadne.
 
 ## Ako to funguje vo vnútri
@@ -67,6 +70,7 @@ V DaVinci Resolve aj Premiere sa každá stopa naimportuje zvlášť a s názvom
 - Obraz snímaš cez **ddagrab** (Desktop Duplication priamo na GPU) a kóduje sa cez **NVENC**. Keď NVENC nie je, appka skúsi AMD AMF, potom Intel QuickSync a nakoniec procesor (x264). Na NVIDII v natívnom rozlíšení obraz vôbec neopustí grafiku.
 - ffmpeg píše 2-sekundové segmenty do `%TEMP%\LookAtThis-buffer`. Staré segmenty sa mažú, clip vznikne spojením posledných segmentov bez prekódovania, takže sa uloží za zlomok sekundy.
 - Ak sa ffmpeg nerozbehne, appka sama skúsi ľahší režim (cez systémovú pamäť, potom x264).
+- Editory čítajú zvukové stopy zvlášť (krátke kopírovanie bez prekódovania, cudzie kodeky ako Opus či AC-3 sa prevedú na AAC). Priebeh zvuku na osi sa dopočíta na pozadí.
 - Na pozadí sa šetrí: zoznam enkodérov sa zisťuje raz za 30 dní, skryté okno sa po minúte úplne zavrie (pri spustení s Windowsom sa ani neotvorí) a overlay okno existuje len pár sekúnd po uložení.
 
 Pomocníka skompiluješ znova takto (stačí raz, `fxaudio.exe` už je v priečinku):

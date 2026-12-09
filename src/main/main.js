@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { execFile, spawn } = require('child_process');
 const net = require('net');
 const os = require('os');
-const { Engine, toSdr, thumbnail, probe, trim, extractTracks, exportSequence, compressClip, detectBars, videoEncArgs, targetEncArgs } = require('./engine');
+const { Engine, toSdr, thumbnail, probe, trim, extractTracks, trackLevels, exportSequence, compressClip, detectBars, videoEncArgs, targetEncArgs } = require('./engine');
 const { Obs, findObs, findObsDeep, killStaleOurs } = require('./obs');
 const { Perf } = require('./perf');
 const { mergeObsWithTracks } = require('./obs-merge');
@@ -95,6 +95,17 @@ async function sizePass(o, out, tmp, target, enc, ctl, run) {
   await compressClip(FFMPEG, { file: one, out, targetMB: target, plan: fix, tmpDir: path.join(tmp, 'pass'), ctl }, enc, f => send('event', { type: 'exportProgress', value: 0.94 + f * 0.06 }));
   return true;
 }
+/* premenovanie, keď súbor ešte chvíľu drží iný proces (náhľadová kópia, čítanie stôp, prehrávač):
+   rozbehnutú kópiu z neho zrušíme a skúsime to ešte pár razy */
+async function renameRetry(from, to) {
+  if (proxies) proxies.cancel(from);
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(from, to); return; } catch (e) {
+      if (i >= 8 || !['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e.code === 'EBUSY' || e.code === 'EPERM' ? new Error('Súbor má otvorený iný program, skús to o chvíľu') : e;
+      await new Promise(r => setTimeout(r, 150 + i * 100));
+    }
+  }
+}
 /* presun aj medzi diskami (dočasný priečinok býva na C:, knižnica inde) */
 function moveFile(a, b) {
   try { fs.renameSync(a, b); } catch (e) { fs.copyFileSync(a, b); try { fs.unlinkSync(a); } catch (x) { } }
@@ -116,6 +127,7 @@ function killProc(p) {
   if (process.platform === 'win32' && p.pid) execFile('taskkill.exe', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true }, () => { });
   else try { p.kill('SIGKILL'); } catch (e) { }
 }
+const tracksDir = file => { const st = fs.statSync(file); return path.join(CACHE, 'tracks', crypto.createHash('sha1').update(file + '|' + st.mtimeMs).digest('hex').slice(0, 16)); };
 const projFile = id => { if (!/^[a-z0-9]{4,40}$/i.test(String(id))) throw new Error('Neplatný projekt'); return path.join(PROJ, id + '.json'); };
 
 /* ---------- log ---------- */
@@ -213,6 +225,56 @@ function scanClips() {
     return { path: p, folder, name, ext: path.extname(f).slice(1), size: st.size, mtime: st.mtimeMs, thumb: hasThumb ? th : null, duration: m.duration || 0, game: m.game === '-' ? '' : m.game ? m.game : Games.fromFileName(name), kind, fav: !!m.fav, win: m.win || null, marks: m.marks || null, fg: m.fg || null };
   }).filter(Boolean).sort((a, b) => b.mtime - a.mtime);
 }
+/* ---------- záložka Prehrávač: cudzie videá a priečinky (len odkazy, súbory ostávajú tam, kde sú) ---------- */
+const PLAY_VIDEO = /\.(mp4|m4v|mov|mkv|webm)$/i;
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+function videoInfo(p) {
+  let st; try { st = fs.statSync(p); } catch (e) { return null; }
+  if (!st.isFile()) return null;
+  const th = thumbFile(p, st.mtimeMs), hasThumb = fs.existsSync(th), m = store.meta()[p] || {};
+  if (!hasThumb && !queued.has(p)) { queued.add(p); thumbQueue.push(p); }
+  return { path: p, name: path.basename(p).replace(/\.[^.]+$/, ''), ext: path.extname(p).slice(1).toLowerCase(), size: st.size, mtime: st.mtimeMs, thumb: hasThumb ? th : null, duration: m.duration || 0, external: true };
+}
+function playerList() {
+  const out = [];
+  for (const src of store.get().playerSources || []) {
+    if (src.type === 'folder') {
+      let names = [], missing = false;
+      try { names = fs.readdirSync(src.path).filter(f => PLAY_VIDEO.test(f)); } catch (e) { missing = true; }
+      const items = names.map(f => videoInfo(path.join(src.path, f))).filter(Boolean).sort((a, b) => b.mtime - a.mtime).slice(0, 500);
+      out.push({ type: 'folder', path: src.path, name: path.basename(src.path) || src.path, missing, items, more: Math.max(0, names.length - 500) });
+    } else {
+      const it = videoInfo(src.path);
+      out.push({ type: 'file', path: src.path, name: path.basename(src.path).replace(/\.[^.]+$/, ''), missing: !it, items: it ? [it] : [] });
+    }
+  }
+  setTimeout(pumpThumbs, 50);
+  return out;
+}
+/* pridaj súbory a priečinky (pretiahnuté alebo vybraté); vráti, čo pribudlo */
+function playerAdd(paths) {
+  const list = (store.get().playerSources || []).slice();
+  const files = [], folders = [], skipped = [];
+  for (const raw of paths || []) {
+    const p = String(raw || ''); if (!p) continue;
+    let st; try { st = fs.statSync(p); } catch (e) { skipped.push(path.basename(p)); continue; }
+    const type = st.isDirectory() ? 'folder' : PLAY_VIDEO.test(p) ? 'file' : null;
+    if (!type) { skipped.push(path.basename(p)); continue; }
+    (type === 'file' ? files : folders).push(p);
+    if (list.some(x => samePath(x.path, p))) continue;
+    // súbor z už pridaného priečinka netreba pridávať zvlášť
+    if (type === 'file' && list.some(x => x.type === 'folder' && samePath(x.path, path.dirname(p)))) continue;
+    list.unshift({ type, path: p });
+  }
+  store.set({ playerSources: list });
+  return { files, folders, skipped };
+}
+/* premenovaný alebo zmazaný súbor: oprav odkaz v Prehrávači */
+function playerRenamed(from, to) {
+  const list = store.get().playerSources || [];
+  if (!list.some(x => x.type === 'file' && samePath(x.path, from))) return;
+  store.set({ playerSources: list.map(x => x.type === 'file' && samePath(x.path, from) ? { ...x, path: to } : x) });
+}
 async function pumpThumbs() {
   if (thumbBusy) return;
   thumbBusy = true;
@@ -230,10 +292,10 @@ async function pumpThumbs() {
       did++;
     } catch (e) { }
     queued.delete(p);
-    if (did && Date.now() - lastPush > 2500) { lastPush = Date.now(); invalidateClips(); send('state', fullState()); }
+    if (did && Date.now() - lastPush > 2500) { lastPush = Date.now(); invalidateClips(); send('state', fullState()); send('event', { type: 'thumbs' }); }
   }
   thumbBusy = false;
-  if (did) { invalidateClips(); pushState(); }
+  if (did) { invalidateClips(); pushState(); send('event', { type: 'thumbs' }); }
 }
 
 /* ---------- stav pre okno ---------- */
@@ -410,7 +472,7 @@ function pushState() { clearTimeout(pushT); pushT = setTimeout(() => { send('sta
 function toast(kind, title, body, extra) { send('event', { type: 'toast', kind, title, body, ...extra }); }
 
 /* ---------- akcie ---------- */
-const CAPTURE_KEYS = ['powerSave', 'monitor', 'fps', 'resolution', 'quality', 'encoder', 'codec', 'cursor', 'tracks', 'games', 'exclude'];
+const CAPTURE_KEYS = ['powerSave', 'monitor', 'fps', 'resolution', 'quality', 'encoder', 'codec', 'cursor', 'tracks', 'games', 'exclude', 'sysNoVoice'];
 let restartT = null;
 
 /* okno (z fxkeys) → výrez 0–1 vzhľadom na nahrávaný monitor; null pri celej obrazovke / inom monitore */
@@ -906,8 +968,8 @@ function applySettings(before, now) {
 async function runAction(type, p = {}) {
   // akcie menia súbory alebo metadáta → zoznam klipov načítaj nanovo (lacné, deje sa len na klik)
   // akcie, ktoré knižnicu nemenia, nesmú zahodiť jej cache (projSave chodí počas strihu každú chvíľu → zbytočné skenovanie)
-  if (!['extractTracks', 'calibrateMic', 'updateCheck', 'libraryInfo', 'refreshDevices', 'testOverlay',
-    'projList', 'projLoad', 'projSave', 'proxy', 'probe', 'thumbStripGet', 'thumbStripSave', 'cancelExport', 'hdrCheck', 'detectBars'].includes(type)) invalidateClips();
+  if (!['extractTracks', 'trackLevels', 'calibrateMic', 'updateCheck', 'libraryInfo', 'refreshDevices', 'testOverlay',
+    'projList', 'projLoad', 'projSave', 'proxy', 'probe', 'playerList', 'thumbStripGet', 'thumbStripSave', 'cancelExport', 'hdrCheck', 'detectBars'].includes(type)) invalidateClips();
   const s = store.get();
   switch (type) {
     case 'saveClip': saveClip(); return true;
@@ -1017,11 +1079,11 @@ async function runAction(type, p = {}) {
       store.setMeta(p.path, null); pushState(); return true;
     }
     case 'extractTracks': {
-      const st = fs.statSync(p.path);
-      const dir = path.join(CACHE, 'tracks', crypto.createHash('sha1').update(p.path + '|' + st.mtimeMs).digest('hex').slice(0, 16));
+      const dir = tracksDir(p.path);
       try { fs.utimesSync(dir, new Date(), new Date()); } catch (e) { } // naposledy použité (pre upratovanie)
-      return extractTracks(FFMPEG, p.path, dir);
+      return extractTracks(FFMPEG, p.path, dir, { fast: !!p.fast });
     }
+    case 'trackLevels': return trackLevels(FFMPEG, tracksDir(p.path));
     case 'hdrCheck': { try { return !!(await probe(FFMPEG, p.path)).hdr; } catch (e) { return false; } }
     case 'toSdr': {
       const base = p.path.replace(/\.[^.]+$/, '').replace(/ \(SDR(?: \d+)?\)$/, '');
@@ -1237,8 +1299,9 @@ async function runAction(type, p = {}) {
       if (!name) throw new Error('Prázdny názov');
       const to = path.join(path.dirname(p.path), name + path.extname(p.path));
       if (to !== p.path && fs.existsSync(to)) throw new Error('Súbor s týmto názvom už existuje');
-      fs.renameSync(p.path, to);
+      await renameRetry(p.path, to);
       const m = store.meta()[p.path]; store.setMeta(p.path, null); if (m) store.setMeta(to, m);
+      playerRenamed(p.path, to);
       pushState(); return to;
     }
     case 'trim': {
@@ -1252,6 +1315,17 @@ async function runAction(type, p = {}) {
       pushState(); return out;
     }
     case 'probe': return probe(FFMPEG, p.path);
+    case 'playerList': return playerList();
+    case 'playerAdd': { const r = playerAdd(p.paths); return { ...r, list: playerList() }; }
+    case 'playerRemove': { store.set({ playerSources: (store.get().playerSources || []).filter(x => !samePath(x.path, p.path)) }); return playerList(); }
+    case 'playerPick': {
+      const folder = p.kind === 'folder';
+      const r = await dialog.showOpenDialog(win, folder
+        ? { title: 'Pridať priečinok s videami', properties: ['openDirectory', 'multiSelections'] }
+        : { title: 'Otvoriť video', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Videá', extensions: ['mp4', 'm4v', 'mov', 'mkv', 'webm'] }] });
+      if (r.canceled || !r.filePaths.length) return null;
+      return { ...playerAdd(r.filePaths), list: playerList() };
+    }
     case 'win': {
       if (p.do === 'min') win.minimize();
       else if (p.do === 'max') win.isMaximized() ? win.unmaximize() : win.maximize();
@@ -1552,7 +1626,7 @@ app.whenReady().then(async () => {
     const cur = store.get();
     const tr = cur.tracks.find(x => x.id === t.id);
     if (!tr) return;
-    // Sonar prehodil zariadenia: našli sme ho podľa mena → uložíme nové ID, nabudúce sedí hneď
+    // zariadenie dostalo nové ID (ovládač, virtuálny mixér…): našli sme ho podľa mena → uložíme nové ID, nabudúce sedí hneď
     if (t.status === 'bound' && tr.kind === 'device' && t.deviceId && t.how === 'name' && t.deviceId !== tr.deviceId) {
       log.info(`stopa ${t.id}: nové ID pre ${t.name}`);
       store.set({ tracks: cur.tracks.map(x => x.id === t.id ? { ...x, deviceId: t.deviceId } : x) });
