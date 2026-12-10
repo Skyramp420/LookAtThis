@@ -243,15 +243,41 @@
   const STAR = '<svg viewBox="0 0 20 20"><path d="M10 2.6l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 7.9l5-.7z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>';
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   // nainštalované hry: exe → názov a názov → ikonka (prepočíta sa len pri zmene zoznamu)
-  let detRef = null, detMapC = {}, iconMapC = {};
+  let detRef = null, runRef = null, detMapC = {}, iconMapC = {};
   function detCache() {
-    if (detRef === S.installed) return;
-    detRef = S.installed; detMapC = {}; iconMapC = {};
+    if (detRef === S.installed && runRef === S.runIcons) return;
+    detRef = S.installed; runRef = S.runIcons; detMapC = {}; iconMapC = {};
     for (const g of S.installed || []) { for (const e of g.exes || []) if (!detMapC[e]) detMapC[e] = g.name; if (g.icon) iconMapC[norm(g.name)] = g.icon; }
+    // ikonky z bežiacich hier (keď ich launcher nedodal)
+    for (const [exe, icon] of Object.entries(S.runIcons || {})) { const k = norm(Games.pretty(exe.replace(/\.exe$/i, ''), S.settings.gameNames || {}, detMapC)); if (!iconMapC[k]) iconMapC[k] = icon; }
   }
   const gname = raw => { detCache(); return Games.pretty(raw, S.settings.gameNames || {}, detMapC); };
   const iconOf = name => { detCache(); return iconMapC[norm(name)] || null; };
   const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+  /* hry, ktoré sa v jednom zázname vystriedali (z histórie okna v popredí). Poradie podľa prvého výskytu,
+     t = kde sa hra v klipe prvýkrát objaví, secs = koľko sa jej v klipe spolu hralo. null = len jedna hra. */
+  const cgCache = new Map();
+  function clipGames(c) {
+    if (!c || !c.fg || c.fg.length < 2) return null;
+    const ck = c.path + '|' + c.mtime + '|' + JSON.stringify(S.settings.gameNames || {});
+    if (cgCache.has(ck)) return cgCache.get(ck);
+    const D = c.duration || 0, map = new Map();
+    c.fg.forEach((f, i) => {
+      if (f.kind !== 'game' || !f.name) return;
+      const end = i + 1 < c.fg.length ? c.fg[i + 1].t : Math.max(D, f.t);
+      const key = gname(f.name);
+      let g = map.get(key); if (!g) map.set(key, g = { key, t: Math.max(0, f.t), secs: 0 });
+      g.secs += Math.max(0, end - f.t);
+    });
+    // krátke odbočky (omylom alt-tab do inej hry na pár sekúnd) nerátame
+    const main = c.game ? gname(c.game) : '';
+    const list = [...map.values()].filter(g => g.secs >= 5 || g.key === main).sort((a, b) => a.t - b.t);
+    const out = list.length > 1 ? list : null;
+    if (cgCache.size > 2000) cgCache.clear();
+    cgCache.set(ck, out);
+    return out;
+  }
+  const gamesOf = c => { const l = clipGames(c); return l ? l.map(x => x.key) : c.game ? [gname(c.game)] : []; };
 
   /* hľadanie: slová (bez diakritiky, všetky musia sedieť), >30s / <2m, hra:…, typ:…, obľúbené */
   function parseQuery(q) {
@@ -274,13 +300,13 @@
   const isEmptyQ = pq => !pq.words.length && pq.min == null && pq.max == null && !pq.games.length && !pq.kinds.length && !pq.fav;
   function haystack(c) {
     const d = new Date(c.mtime);
-    return norm([c.name, gname(c.game), c.game, KIND_WORDS[c.kind || 'clip'], dayLabel(c.mtime), `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`, `${d.getDate()}. ${d.getMonth() + 1}.`].join(' '));
+    return norm([c.name, ...gamesOf(c), c.game, KIND_WORDS[c.kind || 'clip'], dayLabel(c.mtime), `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()}`, `${d.getDate()}. ${d.getMonth() + 1}.`].join(' '));
   }
   function matches(c, pq) {
     if (pq.fav && !c.fav) return false;
     if (pq.min != null && !(c.duration > pq.min)) return false;
     if (pq.max != null && !(c.duration && c.duration < pq.max)) return false;
-    if (pq.games.length && !pq.games.some(g => norm(gname(c.game)).includes(g) || norm(c.game).includes(g))) return false;
+    if (pq.games.length && !pq.games.some(g => gamesOf(c).some(k => norm(k).includes(g)) || norm(c.game).includes(g))) return false;
     if (pq.kinds.length && !pq.kinds.some(k => KIND_WORDS[c.kind || 'clip'].includes(k))) return false;
     if (pq.words.length) { const h = haystack(c); if (!pq.words.every(w => h.includes(w))) return false; }
     return true;
@@ -303,11 +329,16 @@
     const map = new Map();
     for (const c of here()) {
       if (!c.game) continue;
-      const key = gname(c.game);
-      let g = map.get(key);
-      if (!g) map.set(key, g = { key, raws: new Set(), count: 0, secs: 0, thumb: null, latest: 0 });
-      g.raws.add(c.game); g.count++; g.secs += c.duration || 0;
-      if (c.mtime > g.latest) { g.latest = c.mtime; g.thumb = c.thumb || g.thumb; }
+      // záznam s viacerými hrami sa ráta ku každej z nich (s časom, koľko sa jej v ňom hralo)
+      const multi = clipGames(c), parts = multi || [{ key: gname(c.game), secs: c.duration || 0 }];
+      for (const x of parts) {
+        const key = x.key;
+        let g = map.get(key);
+        if (!g) map.set(key, g = { key, raws: new Set(), count: 0, secs: 0, thumb: null, latest: 0 });
+        if (key === gname(c.game)) g.raws.add(c.game);
+        g.count++; g.secs += x.secs || 0;
+        if (c.mtime > g.latest) { g.latest = c.mtime; g.thumb = c.thumb || g.thumb; }
+      }
     }
     return [...map.values()].sort((a, b) => b.count - a.count || b.latest - a.latest);
   }
@@ -323,7 +354,7 @@
       if (dateR && !Cal.inRange(c.mtime, dateR)) return false;
       if (gameF === '__fav' && !c.fav) return false;
       if (gameF === '__none' && c.game) return false;
-      if (gameF && gameF[0] !== '_' && gname(c.game) !== gameF) return false;
+      if (gameF && gameF[0] !== '_' && !gamesOf(c).includes(gameF)) return false;
       return matches(c, pq);
     });
     const cmp = {
@@ -501,6 +532,7 @@
     seenClips.add(c.path);
     const kind = c.kind === 'rec' ? '<span class="kind k-rec">Nahrávka</span>' : c.kind === 'trim' ? '<span class="kind">Orez</span>' : c.kind === 'edit' ? '<span class="kind">Upravené</span>' : c.kind === 'cut' ? '<span class="kind">Strih</span>' : c.kind === 'small' ? '<span class="kind k-small">Zmenšené</span>' : '';
     const g = c.game ? gname(c.game) : '';
+    const gl = g && clipGames(c), more = gl ? gl.filter(x => x.key !== g).length : 0;
     return `<article draggable="false" class="clip${isNew ? ' new' : ''}${picked.has(c.path) ? ' picked' : ''}${c.fav ? ' is-fav' : ''}" data-path="${esc(c.path)}" style="--i:${Math.min(i, 16)}">
       <div class="thumb">
         <button class="pick" aria-label="Vybrať" title="Vybrať (Ctrl + klik)">${PICK}</button>
@@ -510,14 +542,24 @@
         <div class="play"><i>${I.play}</i></div>
       </div>
       <div class="info"><h4 title="${esc(c.name)}">${hl(c.name, words)}</h4>
-        <div class="sub">${g ? `<button class="g" data-game="${esc(g)}" title="Ukázať len ${esc(g)}">${iconOf(g) ? `<img class="gi" src="${esc(fileUrl(iconOf(g)))}" alt="">` : ''}${hl(g, words)}</button>·` : ''}<span>${esc(time(c.mtime))}</span>·<span>${esc(size(c.size))}</span>${c.folder && c.folder !== folderF ? `<span class="fold-tag" title="V priečinku ${esc(c.folder)}">${FOLDER_IC}${esc(c.folder)}</span>` : ''}</div></div>
+        <div class="sub">${g ? `<button class="g" data-game="${esc(g)}" title="Ukázať len ${esc(g)}">${iconOf(g) ? `<img class="gi" src="${esc(fileUrl(iconOf(g)))}" alt="">` : ''}${hl(g, words)}</button>${more ? `<button class="gmore" title="V zázname sa vystriedali ${gl.length} hry: ${esc(gl.map(x => x.key).join(', '))}">+${more}</button>` : ''}·` : ''}<span>${esc(time(c.mtime))}</span>·<span>${esc(size(c.size))}</span>${c.folder && c.folder !== folderF ? `<span class="fold-tag" title="V priečinku ${esc(c.folder)}">${FOLDER_IC}${esc(c.folder)}</span>` : ''}</div></div>
     </article>`;
   }
 
+  /* +N pri hre: zoznam hier v zázname, klik pustí klip od miesta, kde sa tá hra začala */
+  function gamesMenu(anchor, c) {
+    const gl = c && clipGames(c); if (!gl) return;
+    UI.menu(anchor, [{ head: 'Hry v tomto zázname' }, ...gl.map(x => ({
+      label: x.key, img: iconOf(x.key) ? fileUrl(iconOf(x.key)) : '', glyph: x.key.slice(0, 1).toUpperCase(), hue: hue(x.key),
+      sub: `${x.t < 1 ? 'od začiatku' : 'od ' + dur(x.t)} · ${dur(x.secs)}`, v: x
+    }))], it => openEditor([c], { at: it.v.t }));
+  }
   /* pásik hier: klik = filter, pravý klik = premenovať hru */
   $('#view-clips').addEventListener('click', e => {
     const p = e.target.closest('.gpill');
     if (p) { gameF = gameF === p.dataset.g && p.dataset.g ? '' : p.dataset.g; LS.set('gameF', gameF); renderClips(); return; }
+    const gm = e.target.closest('.clip .gmore');
+    if (gm) { e.stopPropagation(); gamesMenu(gm, S.clips.find(x => x.path === gm.closest('.clip').dataset.path)); return; }
     const gl = e.target.closest('.clip .g');
     if (gl) { e.stopPropagation(); gameF = gl.dataset.game; LS.set('gameF', gameF); renderClips(); $('#view-clips').scrollTop = 0; return; }
     const fv = e.target.closest('.clip .fav');
@@ -1023,10 +1065,11 @@
     return slOut;
   }
   async function openStudio(input = {}, opts = {}) {
-    try { await loadStudio(); } catch (e) { toast('error', 'Advanced editor', e.message); return; }
+    const dropFly = () => { if (opts.flyEl) { opts.flyEl.remove(); opts.flyEl = null; } };
+    try { await loadStudio(); } catch (e) { dropFly(); toast('error', 'Advanced editor', e.message); return; }
     // jednoduchý editor sa práve zatvára (dialóg sa vyprázdni po 180 ms) → počkaj
     if (!$('#modalWrap').hidden) await new Promise(r => setTimeout(r, 220));
-    if (Studio.isOpen) return;
+    if (Studio.isOpen) { dropFly(); return; }
     Studio.open(input, { ...opts, library: studioLib, onClose: (id, kept) => {
       projDirty = true;
       if (view === 'projects') renderProjects();
@@ -1093,7 +1136,7 @@
     });
   }
   window.openStudio = openStudio;
-  const openEditor = list => (Date.now() - lastOpenEd < 600 ? null : (lastOpenEd = Date.now(), Player.open(list.map(c => ({ ...c })), { library: () => S.clips, autoWin: !!S.settings.autoWinCrop, reopen: paths => { const find = () => paths.map(p => S.clips.find(c => c.path === p)); const go = n => { const l = find(); if (l.every(Boolean)) openEditor(l); else if (n < 6) setTimeout(() => go(n + 1), 400); }; go(0); } })));
+  const openEditor = (list, extra) => (Date.now() - lastOpenEd < 600 ? null : (lastOpenEd = Date.now(), Player.open(list.map(c => ({ ...c })), { ...(extra || {}), library: () => S.clips, autoWin: !!S.settings.autoWinCrop, reopen: paths => { const find = () => paths.map(p => S.clips.find(c => c.path === p)); const go = n => { const l = find(); if (l.every(Boolean)) openEditor(l); else if (n < 6) setTimeout(() => go(n + 1), 400); }; go(0); } })));
   const pickedClips = () => S.clips.filter(c => picked.has(c.path));
   function updPicked() {
     $$('#view-clips .clip').forEach(el => el.classList.toggle('picked', picked.has(el.dataset.path)));
@@ -1814,7 +1857,7 @@
 
   /* ---------- render ---------- */
   /* podpis knižnice: čo sa musí zmeniť, aby sa karty prekreslili */
-  const clipsSig = () => (S.folders || []).join('/') + folderF + S.clips.map(c => c.path + c.mtime + c.game + (gameF === '__fav' && c.fav ? '★' : '')).join('|') + S.settings.hotkeys.clip + S.settings.bufferSeconds + JSON.stringify(S.settings.gameNames || {}) + (S.installed || []).map(g => g.name + (g.icon || '')).join();
+  const clipsSig = () => (S.folders || []).join('/') + folderF + S.clips.map(c => c.path + c.mtime + c.game + (gameF === '__fav' && c.fav ? '★' : '')).join('|') + S.settings.hotkeys.clip + S.settings.bufferSeconds + JSON.stringify(S.settings.gameNames || {}) + (S.installed || []).map(g => g.name + (g.icon || '')).join() + Object.keys(S.runIcons || {}).join();
   function render() {
     if (!S) return;
     renderChrome();

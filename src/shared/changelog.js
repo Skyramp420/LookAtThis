@@ -1,6 +1,13 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.0', items: [
+      'Viac hier v jednom zázname: keď sa počas nahrávky alebo clipu vystriedajú hry, pri hre na karte je „+1“, „+2“… Klik ukáže všetky hry s časom, kedy sa začali a ako dlho sa hrali, a klik na hru pustí záznam presne od toho miesta. Filter hier a hľadanie nájdu záznam pod každou z nich.',
+      'Advanced editor: pri prehrávaní pribudlo tlačidlo Keyframe (skratka A). Vždy ukazuje, čo klik spraví: Animovať → Pridať → Keyframe (odstráni). Keď animácia beží a hlava nie je na keyframe, jemne svieti: zmena polohy, veľkosti či otočenia ho pridá sama. Šípky vedľa neho (alebo [ a ]) skáču medzi keyframami.',
+      'Plynulejší prenos do advanced editora: video už po zatvorení jednoduchého editora nezabliká, pristane bez poskočenia a zmizne až vtedy, keď je v náhľade skutočný obraz. Formát 9:16 alebo 1:1 je správny hneď od začiatku.',
+      'Príprava projektu: keď sa načítava viac klipov, v náhľade je animácia s priebehom. Klipy sa načítavajú naraz, nie po jednom, a priebeh zvuku na osi sa dokreslí, až keď je hotový.',
+      'Ikonky hier, ktoré launcher nedodá (napr. Fortnite z Epicu): appka si ikonku vezme priamo zo spustenej hry, keď ju prvýkrát uvidí v popredí. Epic hry sa hľadajú aj mimo predvoleného priečinka.'
+    ] },
     { v: '1.1.0', items: [
       'Nová záložka Prehrávač: pretiahni do nej hocijaké video alebo celý priečinok a prehráš ho so všetkými zvukovými stopami (dá sa aj strihať). Nič sa nekopíruje ani nepresúva, súbory ostanú tam, kde sú. Video stačí pustiť aj na tlačidlo Prehrávač vľavo.',
       'Discord už nie je aj v stope Systém: hlasový chat je len vo svojej stope a v strihu nemusíš nič stlmovať. Mix v prvej stope ho stále obsahuje. Vypneš to v Zvuk → Systém → Bez Discordu.',

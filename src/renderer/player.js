@@ -294,7 +294,9 @@ window.Player = (function () {
       api.action('detectBars', { path: first.path }).then(b => { if (b && !closed) { first.bars = b; renderFormat(); } }).catch(() => { });
       rebuildTracks();
       $('#loading', m).classList.add('gone');
-      fitZoom(); renderAll(); seek(0);
+      fitZoom(); renderAll();
+      // otvorené na konkrétnom mieste (napr. od hry zo zoznamu „+N“)
+      seek(clips.length === 1 && opts.at > 0 ? Math.min(opts.at, Math.max(0, segs[0].out - 0.1)) : 0);
       savedSnap = snap();
       if (clips.length === 1 && !closed) play();
     }
@@ -1803,6 +1805,14 @@ window.Player = (function () {
         if (v && v.videoWidth) { const c = document.createElement('canvas'); c.width = Math.min(960, v.videoWidth); c.height = Math.round(c.width * v.videoHeight / v.videoWidth); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); img = c.toDataURL('image/jpeg', 0.8); }
       } catch (e) { }
       const fromRect = frame.getBoundingClientRect();
+      // obrázok hneď prilepíme nad rám: kým sa jednoduchý editor zatvára a advanced načítava, nič nezabliká
+      let flyEl = null;
+      if (img) {
+        flyEl = document.createElement('img');
+        flyEl.className = 'st-fly'; flyEl.src = img;
+        Object.assign(flyEl.style, { position: 'fixed', zIndex: 130, left: fromRect.left + 'px', top: fromRect.top + 'px', width: fromRect.width + 'px', height: fromRect.height + 'px', transformOrigin: '0 0', objectFit: 'cover', borderRadius: '6px', pointerEvents: 'none' });
+        document.body.appendChild(flyEl);
+      }
       const input = {
         clips: [...sources.values()].map(sr => ({ path: sr.path, name: sr.name, duration: sr.duration, width: sr.width, height: sr.height, fps: sr.fps })),
         // výrez na výšku: stred výrezu (cx) prepočítaný na polohu 0–1 ako v advanced editore
@@ -1814,7 +1824,7 @@ window.Player = (function () {
         t
       };
       closeModal(true);
-      window.openStudio(input, { fromRect, fromImage: img });
+      window.openStudio(input, { fromRect, fromImage: img, flyEl });
     };
     saveMB = Number(LS.get('saveMB', 0)) || 0;
 

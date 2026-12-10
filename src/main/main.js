@@ -325,6 +325,29 @@ async function scanGames() {
   return installed;
 }
 
+/* ikonky hier zo spusteného procesu: hra, ktorú launcher nepozná (alebo jej ikonka chýba, napr. Fortnite z Epicu),
+   dostane ikonku z vlastného .exe, keď je prvýkrát v popredí. exe (malými) → súbor s ikonkou */
+const RUN_ICONS_FILE = path.join(USER, 'run-icons.json');
+let runIcons = {}; try { runIcons = JSON.parse(fs.readFileSync(RUN_ICONS_FILE, 'utf8')) || {}; } catch (e) { }
+const iconTried = new Set();
+async function iconFromRunning(exe, full) {
+  if (!full || iconTried.has(exe) || (runIcons[exe] && fs.existsSync(runIcons[exe]))) return;
+  iconTried.add(exe);
+  const n = exe.replace(/\.exe$/i, '');
+  const g = (installed.games || []).find(x => (x.exes || []).map(y => String(y).toLowerCase()).includes(n));
+  if (g && g.icon && fs.existsSync(g.icon)) return; // launcher ikonku dodal
+  try {
+    const img = await app.getFileIcon(full, { size: 'large' });
+    if (!img || img.isEmpty()) return;
+    fs.mkdirSync(GAME_ICONS, { recursive: true });
+    const dst = path.join(GAME_ICONS, 'run-' + n.replace(/[^a-z0-9_-]/gi, '_') + '.png');
+    fs.writeFileSync(dst, img.toPNG());
+    runIcons[exe] = dst;
+    fs.writeFileSync(RUN_ICONS_FILE, JSON.stringify(runIcons, null, 1));
+    log.info(`ikonka hry z bežiaceho procesu: ${exe}`);
+    pushState();
+  } catch (e) { log.warn('ikonka hry', exe, e.message); }
+}
 /* ---------- informácie o PC (pre úsporný režim a sprievodcu) ---------- */
 let system = { cores: os.cpus().length, ram: Math.round(os.totalmem() / 1e9), gpu: '', weak: false };
 async function readSystem() {
@@ -452,7 +475,7 @@ function getPerf() {
 function fullState() {
   return {
     system, otherRecorders,
-    installed: installed.games || [], scanningGames: scanning, folders: listFolders(), update: U.status(),
+    installed: installed.games || [], runIcons, scanningGames: scanning, folders: listFolders(), update: U.status(),
     settings: store.get(), engine: engine.status(), clips: listClips(), clipsRev: clipRev, devices, sessions,
     encoders: engine.available, obs: obsInst, hotkeyErrors, monitors: monitors(), version: app.getVersion(), userData: USER
   };
@@ -493,7 +516,8 @@ function onForeground(r) {
   const exe = String(r.exe || '').toLowerCase();
   if (!exe || exe === 'lookatthis.exe') return;
   const now = Date.now();
-  fgLog.push({ t: now, exe, r });
+  fgLog.push({ t: now, exe, r: { ...r, path: undefined } });
+  if (r.path && isGameExe(exe)) iconFromRunning(exe, r.path);
   // hra sa schováva pred snímaním obrazovky (vo videu by bolo vidieť len to, čo je za ňou).
   // fxkeys pošle novú správu aj keď sa zmení len aff, takže tu vidíme presný čas, kedy sa hra skryla / znova ukázala.
   const game = isGameExe(exe), key = exe + ':' + (r.aff === 0x11 ? 1 : 0);

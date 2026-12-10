@@ -1389,3 +1389,11 @@ button.kbd.listening { background: color-mix(in srgb, var(--accent) 22%, transpa
 .pl-lost svg { width: 16px; height: 16px; color: var(--faint); flex: none; }
 .pl-lost span { flex: 1; min-width: 0; }
 .pl-lost b { color: var(--text); font-weight: 600; }
+
+/* viac hier v jednom zázname: „+2“ pri hre a zoznam s ikonkami */
+.clip .sub .gmore { flex: none; border: 0; margin-left: 4px; padding: 0 6px; height: 17px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font: 650 11px var(--body); cursor: pointer; transition: background .15s, transform .25s var(--spring); }
+.clip .sub .gmore:hover { background: var(--accent); color: var(--accent-ink); transform: scale(1.08); }
+.pop-menu button.has-img { padding-top: 6px; padding-bottom: 6px; }
+.pop-menu button.has-img i { width: 20px; height: 20px; }
+.pop-menu button i img { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; display: block; }
+.pop-menu button i .glyph { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; font: 700 11px var(--body); color: #fff; background: hsl(var(--h) 45% 42%); }

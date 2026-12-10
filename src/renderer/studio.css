@@ -651,3 +651,42 @@ body.st-open .titlebar, body.st-open .brand { -webkit-app-region: no-drag; }
 .st-zv { min-width: 50px; border: 0; background: none; color: var(--muted); font: 600 11.5px/1 var(--body); font-variant-numeric: tabular-nums; padding: 6px 4px; border-radius: 6px; }
 .st-zv:hover, .st-zv.on { color: var(--accent); }
 .st-stage.fs .st-zc { display: none; }
+
+/* prechod z jednoduchého editora: prázdny rám sa neukáže, kým obrázok nepristane a nenačíta sa video */
+.st-wrap.entering .st-empty { display: none; }
+
+/* príprava projektu (načítanie viacerých klipov): kôpka kariet, ktoré sa prekladajú, a priebeh */
+.st-prep { position: absolute; inset: 0; z-index: 6; border-radius: inherit; display: grid; place-content: center; justify-items: center; gap: 6px; background: color-mix(in srgb, var(--win) 72%, transparent); backdrop-filter: blur(10px); opacity: 0; transition: opacity .3s var(--ease); pointer-events: none; }
+.st-prep.on { opacity: 1; }
+.st-prep b { font: 650 14px var(--display); color: var(--text); margin-top: 10px; }
+.st-prep small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 15px; }
+.st-prep-stack { position: relative; width: 74px; height: 50px; }
+.st-prep-stack i { position: absolute; inset: 0; border-radius: 8px; background: var(--panel); box-shadow: 0 0 0 1px var(--line), 0 8px 20px rgba(0, 0, 0, .28); animation: stPrepShuffle 1.8s var(--spring) infinite; }
+.st-prep-stack i::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 9px; height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 70%, transparent); }
+.st-prep-stack i:nth-child(1) { animation-delay: -1.2s; }
+.st-prep-stack i:nth-child(2) { animation-delay: -.6s; }
+@keyframes stPrepShuffle {
+  0% { transform: translate(-12px, 8px) rotate(-7deg) scale(.92); opacity: .55; z-index: 1; }
+  33% { transform: translate(0, 0) rotate(0) scale(1); opacity: 1; z-index: 3; }
+  66% { transform: translate(12px, 8px) rotate(7deg) scale(.92); opacity: .55; z-index: 2; }
+  100% { transform: translate(-12px, 8px) rotate(-7deg) scale(.92); opacity: .55; z-index: 1; }
+}
+.st-prep-bar { width: 140px; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.st-prep-bar i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); min-width: 8%; background: var(--accent); border-radius: inherit; transition: width .35s var(--ease); }
+
+/* keyframe pri prehrávaní: stále na jednom mieste, ukazuje, čo klik spraví (Animovať → Pridať → Keyframe) */
+.st-kctl { display: inline-flex; align-items: center; gap: 1px; margin-left: 6px; padding: 2px; border-radius: 9px; background: var(--well); transition: box-shadow .2s; }
+.st-kctl .st-ico.sm { width: 24px; height: 26px; }
+.st-kctl .st-ico.sm svg { width: 13px; height: 13px; }
+.st-kctl .st-ico[disabled] { opacity: .3; pointer-events: none; }
+.st-kbtn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--text); font: 600 12px var(--body); white-space: nowrap; transition: background .15s, color .15s; }
+.st-kbtn svg { width: 13px; height: 13px; color: var(--accent); transition: transform .3s var(--spring); }
+.st-kbtn:hover { background: var(--line-soft); }
+.st-kbtn:active svg { transform: scale(.8) rotate(45deg); }
+.st-kbtn.on { background: var(--accent); color: var(--accent-ink); }
+.st-kbtn.on svg { color: currentColor; }
+.st-kbtn[disabled] { opacity: .45; pointer-events: none; }
+/* animácia beží a hlava nie je na keyframe: zmena hodnoty vytvorí nový → jemne svieti */
+.st-kctl.st-krec { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.st-kctl.st-krec .st-kbtn svg { animation: stKpulse 1.6s ease-in-out infinite; }
+@keyframes stKpulse { 50% { opacity: .45; } }

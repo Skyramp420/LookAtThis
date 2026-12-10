@@ -97,7 +97,7 @@ static DWORD WINAPI pipeRead(LPVOID p) {
 }
 
 static void jsonStr(char *dst, size_t cap, const wchar_t *w) {
-  char u[520]; WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof u, NULL, NULL);
+  char u[1100]; u[0] = 0; if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, u, sizeof u, NULL, NULL)) u[0] = 0;
   size_t k = 0;
   for (char *s = u; *s && k + 3 < cap; s++) { if (*s == '"' || *s == '\\') dst[k++] = '\\'; dst[k++] = (unsigned char)*s < 32 ? ' ' : *s; }
   dst[k] = 0;
@@ -127,14 +127,15 @@ static int fgJson(char *buf, size_t cap) {
   }
   for (wchar_t *q = path; *q; q++) if (*q == L'\\') base = q + 1;
   char exe[600]; jsonStr(exe, sizeof exe, base);
+  char full[1600]; jsonStr(full, sizeof full, path); /* celá cesta: appka z nej vie vytiahnuť ikonku hry (aj keď launcher nepozná) */
   DWORD aff = 0; GetWindowDisplayAffinity(h, &aff); /* 0x11 = WDA_EXCLUDEFROMCAPTURE: okno sa nedá nahrať snímaním obrazovky */
-  snprintf(buf, cap, "{\"x\":%ld,\"y\":%ld,\"w\":%ld,\"h\":%ld,\"mx\":%ld,\"my\":%ld,\"mw\":%ld,\"mh\":%ld,\"exe\":\"%s\",\"zoomed\":%d,\"aff\":%lu,\"pst\":%llu}",
+  snprintf(buf, cap, "{\"x\":%ld,\"y\":%ld,\"w\":%ld,\"h\":%ld,\"mx\":%ld,\"my\":%ld,\"mw\":%ld,\"mh\":%ld,\"exe\":\"%s\",\"zoomed\":%d,\"aff\":%lu,\"pst\":%llu,\"path\":\"%s\"}",
          p.x, p.y, c.right - c.left, c.bottom - c.top, mi.rcMonitor.left, mi.rcMonitor.top,
-         mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, exe, IsZoomed(h) ? 1 : 0, aff, pst);
+         mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top, exe, IsZoomed(h) ? 1 : 0, aff, pst, full);
   return 1;
 }
 static int rectMode(void) {
-  char b[900]; dpiAware();
+  char b[2600]; dpiAware();
   puts(fgJson(b, sizeof b) ? b : "{}");
   return 0;
 }
@@ -168,7 +169,7 @@ int main(int argc, char **argv) {
   { char b[48]; snprintf(b, sizeof b, "ready %d raw=%d\n", n, raw); out(b); }
 
   DWORD beat = GetTickCount(), fgT = 0;
-  char fgLast[900] = "";
+  char fgLast[2600] = "";
   for (;;) {
     MsgWaitForMultipleObjects(0, NULL, FALSE, 8, QS_ALLINPUT);
     MSG msg;
@@ -183,7 +184,7 @@ int main(int argc, char **argv) {
     LeaveCriticalSection(&cs);
     /* okno v popredí: pri zmene (iná appka, presun, zmena veľkosti) pošli "fg {json}" — appka z toho vie prepnutia hier a výrez okna */
     if (fgOn && GetTickCount() - fgT > 500) {
-      char b[900], line[920]; fgT = GetTickCount();
+      char b[2600], line[2620]; fgT = GetTickCount();
       if (fgJson(b, sizeof b) && strcmp(b, fgLast)) { strcpy(fgLast, b); snprintf(line, sizeof line, "fg %s\n", b); out(line); }
     }
     if (pipeH != INVALID_HANDLE_VALUE && GetTickCount() - beat > 2000) { beat = GetTickCount(); out(".\n"); }
