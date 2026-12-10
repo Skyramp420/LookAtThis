@@ -223,6 +223,7 @@ window.Studio = (function () {
               <div class="st-black" id="stBlack"></div>
               <canvas class="st-txt" id="stTxt"></canvas>
               <div class="st-empty" id="stEmpty">Pretiahni sem klip z ľavého panela<br><small>alebo daj „+“ pri klipe</small></div>
+              <div class="st-prep" id="stPrep" hidden><div class="st-prep-stack"><i></i><i></i><i></i></div><b>Pripravujem projekt</b><small id="stPrepN"></small><span class="st-prep-bar"><i></i></span></div>
               <div class="st-tfo" id="stTfo" hidden><div class="st-tfb" id="stTfb"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><b data-h="rot"></b></div></div>
             </div>
             <button type="button" class="st-vz" id="stVz" hidden title="Priblíženie náhľadu (len pre teba, do videa sa nezapíše). Klik = celý obraz.">100 %</button>
@@ -235,6 +236,11 @@ window.Studio = (function () {
               <button class="st-ico" id="stFf" aria-label="O snímku dopredu" title="O snímku dopredu (→)">${IC.knext}</button>
               <button class="st-ico" id="stNext" aria-label="Na koniec" title="Na koniec (End)">${IC.next}</button>
               <span class="st-tc dim" id="stDur">00:00.00</span>
+              <span class="st-kctl" id="stKctl" hidden>
+                <button type="button" class="st-ico sm" id="stKp" aria-label="Predošlý keyframe" title="Predošlý keyframe ([)">${IC.kprev}</button>
+                <button type="button" class="st-kbtn" id="stKey" aria-label="Keyframe">${IC.kfo}<span id="stKlbl">Animovať</span></button>
+                <button type="button" class="st-ico sm" id="stKn" aria-label="Ďalší keyframe" title="Ďalší keyframe (])">${IC.knext}</button>
+              </span>
               ${UI.volCtl()}
               <button class="st-ico" id="stFs" aria-label="Celá obrazovka (F)" title="Prehrať na celú obrazovku (F)"><svg viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <span class="st-zc" title="Priblíženie náhľadu (len pre teba, do videa sa nezapíše) · Ctrl + koliesko"><button type="button" class="st-ico" id="stZo" aria-label="Oddialiť náhľad">−</button><button type="button" class="st-zv" id="stZv" title="Celý obraz">100 %</button><button type="button" class="st-ico" id="stZi" aria-label="Priblížiť náhľad">+</button></span>
@@ -503,6 +509,7 @@ window.Studio = (function () {
       return fn => new Promise((res, rej) => { wait.push([fn, res, rej]); next(); });
     }
     const trkLimit = limiter(3);
+    let lvT = 0;
     function loadSource(meta, music) {
       const ex = src.get(meta.path);
       if (ex) return ex.loadP || Promise.resolve(ex);
@@ -519,12 +526,19 @@ window.Studio = (function () {
       src.set(meta.path, s);
       if (isImg(meta.path)) return loadImageNow(s);
       try {
-        const r = await (trkPre.get(meta.path) || trkLimit(() => api.action('extractTracks', { path: meta.path })));
+        const r = await (trkPre.get(meta.path) || trkLimit(() => api.action('extractTracks', { path: meta.path, fast: true })));
         trkPre.delete(meta.path);
         known.get(meta.path).duration = r.duration || s.duration;
         s.duration = r.duration || s.duration; s.width = r.width || s.width; s.height = r.height || s.height; s.fps = r.fps || s.fps;
         s.tracks = r.tracks || [];
-        s.levels = s.tracks.map(tr => { try { return tr.levels ? Uint8Array.from(atob(tr.levels), c => c.charCodeAt(0)) : null; } catch (e) { return null; } });
+        const toLv = list => s.tracks.map((tr, k) => { const x = list.find(y => y.i === tr.i) || list[k] || tr; try { return x.levels ? Uint8Array.from(atob(x.levels), c => c.charCodeAt(0)) : null; } catch (e) { return null; } });
+        s.levels = toLv(s.tracks);
+        // priebeh zvuku sa dopočíta na pozadí (pri dlhých nahrávkach to bolo niekoľko sekúnd čakania navyše)
+        if (r.levelsPending) api.action('trackLevels', { path: meta.path }).then(tl => {
+          if (closed || !tl || !tl.length) return;
+          s.levels = toLv(tl);
+          clearTimeout(lvT); lvT = setTimeout(() => { if (!closed) renderTimeline(); }, 150);
+        }).catch(() => { });
       } catch (e) {
         trkPre.delete(meta.path);
         if (!music) { src.delete(meta.path); offline.add(meta.path); throw e; }
@@ -671,10 +685,22 @@ window.Studio = (function () {
       if (now) go(); else persistT = setTimeout(go, 600);
     }
     let savedOnce = false;
+    /* príprava projektu: keď načítanie klipov trvá dlhšie, ukáže sa v náhľade animácia s priebehom */
+    let prepT = 0;
     function setLoading(n, total) {
-      const el = q('#stLoad'); if (!el) return;
-      el.hidden = !total || n >= total;
-      if (!el.hidden) el.textContent = `Načítavam klipy ${n} / ${total}`;
+      const el = q('#stLoad'), pr = q('#stPrep'); if (!el) return;
+      const busy = total > 0 && n < total;
+      el.hidden = !busy;
+      if (busy) el.textContent = `Načítavam klipy ${n} / ${total}`;
+      if (!pr) return;
+      if (busy) {
+        q('#stPrepN').textContent = total > 1 ? `${n} z ${total} klipov` : 'Chystám klip';
+        pr.style.setProperty('--p', (total ? n / total : 0).toFixed(3));
+        if (!prepT && pr.hidden) prepT = setTimeout(() => { prepT = 0; if (q('#stLoad') && !q('#stLoad').hidden) { pr.hidden = false; requestAnimationFrame(() => pr.classList.add('on')); } }, total > 1 ? 250 : 600);
+      } else {
+        clearTimeout(prepT); prepT = 0;
+        if (!pr.hidden) { pr.classList.remove('on'); setTimeout(() => { if (!pr.classList.contains('on')) pr.hidden = true; }, 320); }
+      }
     }
 
     /* ---------- vstup: z jednoduchého editora, z knižnice alebo uložený projekt ---------- */
@@ -717,7 +743,14 @@ window.Studio = (function () {
         if (!opts.projectId) P.name = input.name || 'Montáž';
         if (!opts.projectId && input.aspect && FMT[input.aspect]) P.fmt = input.aspect;
         let at = Math.max(0, ...itemsOn('v').map(end));
-        for (const c of input.clips) { try { await loadSource(c); } catch (e) { if (!closed) toast('error', 'Klip sa nepodarilo otvoriť', `${c.name || ''} ${e.message}`); } if (closed) return; }
+        // naraz (stopy sa pripravujú po troch), poradie na osi ostáva podľa vstupu
+        let doneN = 0; setLoading(0, input.clips.length);
+        await Promise.all(input.clips.map(async c => {
+          try { await loadSource(c); } catch (e) { if (!closed) toast('error', 'Klip sa nepodarilo otvoriť', `${c.name || ''} ${e.message}`); }
+          setLoading(++doneN, input.clips.length);
+        }));
+        setLoading(0, 0);
+        if (closed) return;
         const segs = input.segs && input.segs.length ? input.segs : input.clips.map(c => ({ src: c.path }));
         const base = at;
         for (const sg of segs) {
@@ -949,7 +982,7 @@ window.Studio = (function () {
       v.addEventListener('ended', () => { if (pv && pv.v === v) pvPaint(); });
       v.play().catch(() => { });
       // zvukové stopy sa pripravia už teraz (pridanie na os je potom okamžité)
-      if (!src.has(c.path) && !trkPre.has(c.path)) { const pr = trkLimit(() => api.action('extractTracks', { path: c.path })); pr.catch(() => { }); trkPre.set(c.path, pr); }
+      if (!src.has(c.path) && !trkPre.has(c.path)) { const pr = trkLimit(() => api.action('extractTracks', { path: c.path, fast: true })); pr.catch(() => { }); trkPre.set(c.path, pr); }
       el.querySelector('[data-pv=x]').onclick = () => closePreview();
       el.querySelector('[data-pv=play]').onclick = pvToggle;
       el.querySelector('[data-pv=in]').onclick = () => pvMark('a');
@@ -1378,6 +1411,7 @@ window.Studio = (function () {
       const x = t * pps;
       headEl.style.transform = `translate3d(${x}px,0,0)`;
       const txt = tc(t); if (timeEl.textContent !== txt) timeEl.textContent = txt;
+      updKeyCtl();
       if (ge) geHead();
       if (fsFill && document.fullscreenElement === stage) { const dd = duration(); fsFill.style.width = (dd ? Math.min(100, t / dd * 100) : 0) + '%'; }
       if (follow) {
@@ -2615,6 +2649,51 @@ window.Studio = (function () {
     }
 
     /* ---------- keyframy v inšpektore ---------- */
+    /* keyframe na prehrávacej hlave: je tam → zmaž; nie je → pridaj (prvý zapne animáciu všetkých vlastností skupiny) */
+    function toggleKeys(it, keys) {
+      const Tn = itT(it), oe = end(it);
+      const here = keys.filter(k => KF.keyAt(it, k, Tn));
+      if (here.length) { for (const k of here) KF.removeKey(it, k, Tn); kfSel = null; hint('Keyframe odstránený'); }
+      else {
+        const anim = keys.filter(k => KF.animated(it, k)), first = !anim.length;
+        for (const k of (first ? keys : anim)) KF.setKey(it, k, Tn, KF.at(it, k, Tn));
+        kfSel = { id: it.id, t: Tn };
+        hint(first ? 'Animácia zapnutá · posuň hlavu inam a zmeň obraz, keyframe pribudne sám' : 'Keyframe pridaný');
+      }
+      if (keys.includes('speed')) afterLenChange(it, oe);
+      commit(); renderTimeline(); renderInsp(); syncMedia(true); txtDrawn = true; drawFrame();
+    }
+    /* tlačidlo Keyframe pri prehrávaní (A): stále na tom istom mieste, pre položku, ktorú ukazuje inšpektor.
+       Ukazuje, čo sa stane: Animovať → Pridať keyframe → Odstrániť keyframe; „zmena = keyframe“, keď sa nahráva pohyb. */
+    const MOTION_KEYS = { video: ['scale', 'x', 'y', 'rot'], text: ['x', 'y', 'scale', 'rot'], audio: ['vol'] };
+    let kctlSig = '';
+    function updKeyCtl() {
+      const box = q('#stKctl'); if (!box) return;
+      const it = inspIt && P.items.includes(inspIt) ? inspIt : null, keys = it && MOTION_KEYS[it.kind];
+      if (!keys) { if (!box.hidden) { box.hidden = true; kctlSig = ''; } return; }
+      const T = itT(it), inside = t >= it.start - 1e-4 && t <= end(it) + 1e-4;
+      const anim = keys.some(k => KF.animated(it, k)), on = inside && keys.some(k => KF.keyAt(it, k, T));
+      const times = kTimes(it), prev = times.some(x => x < T - 1 / 120), next = times.some(x => x > T + 1 / 120);
+      const sig = [it.id, anim, on, inside, prev, next].join('|');
+      if (sig === kctlSig && !box.hidden) return;
+      kctlSig = sig; box.hidden = false;
+      const b = q('#stKey');
+      b.classList.toggle('on', on); b.classList.toggle('anim', anim && !on); b.disabled = !inside;
+      b.innerHTML = `${on ? IC.kf : IC.kfo}<span>${!inside ? 'Mimo klipu' : on ? 'Keyframe' : anim ? 'Pridať' : 'Animovať'}</span>`;
+      b.title = !inside ? 'Prehrávacia hlava je mimo vybranej položky' : on ? 'Na hlave je keyframe · klik ho odstráni (A)' : anim ? 'Pridať keyframe na hlavu (A) · zmena polohy, veľkosti či otočenia ho pridá aj sama' : 'Animovať od tohto miesta (A): zapamätá hodnoty, potom posuň hlavu inam a zmeň obraz';
+      q('#stKp').disabled = !prev; q('#stKn').disabled = !next;
+      box.classList.toggle('st-krec', anim && !on && inside);
+    }
+    function jumpKey(dir) {
+      const it = inspIt && P.items.includes(inspIt) ? inspIt : null; if (!it || !MOTION_KEYS[it.kind]) return;
+      const T = itT(it), times = kTimes(it);
+      const x = dir < 0 ? times.filter(v => v < T - 1 / 120).pop() : times.find(v => v > T + 1 / 120);
+      if (x == null) { hint(dir < 0 ? 'Pred hlavou už nie je keyframe' : 'Za hlavou už nie je keyframe'); return; }
+      kfSel = { id: it.id, t: x }; seek(it.start + x, false); renderTimeline(); renderInsp();
+    }
+    q('#stKey').onclick = () => { const it = inspIt; if (it && MOTION_KEYS[it.kind]) { if (playing) pause(); toggleKeys(it, MOTION_KEYS[it.kind]); } };
+    q('#stKp').onclick = () => jumpKey(-1);
+    q('#stKn').onclick = () => jumpKey(1);
     const itT = it => clamp(t - it.start, 0, len(it));
     /* časy keyframov, ktoré sú v položke (mimo nej môžu byť susedné keyframy z rozdelenia — tie sa neukazujú) */
     const kTimes = it => { const L = len(it); return KF.times(it).filter(x => x >= -1e-4 && x <= L + 1e-4); };
@@ -2762,19 +2841,7 @@ window.Studio = (function () {
       }));
       const kt = curKeyT(it);
       // jedno tlačidlo: zapne animáciu (prvý keyframe všetkých vlastností sekcie) / pridá keyframe animovaným / odstráni ten na hlave
-      $$('[data-kall]', el).forEach(b => b.onclick = () => {
-        const keys = b.dataset.kall.split(','), Tn = T(), oe = end(it);
-        const here = keys.filter(k => KF.keyAt(it, k, Tn));
-        if (here.length) { for (const k of here) KF.removeKey(it, k, Tn); kfSel = null; hint('Keyframe odstránený'); }
-        else {
-          const anim = keys.filter(k => KF.animated(it, k)), first = !anim.length;
-          for (const k of (first ? keys : anim)) KF.setKey(it, k, Tn, KF.at(it, k, Tn));
-          kfSel = { id: it.id, t: Tn };
-          hint(first ? 'Animácia zapnutá · posuň hlavu inam a zmeň hodnoty' : 'Keyframe pridaný');
-        }
-        if (keys.includes('speed')) afterLenChange(it, oe);
-        commit(); renderTimeline(); renderInsp(); syncMedia(true); txtDrawn = true; drawFrame();
-      });
+      $$('[data-kall]', el).forEach(b => b.onclick = () => toggleKeys(it, b.dataset.kall.split(',')));
       $$('[data-ease]', el).forEach(b => b.onclick = () => { const st = Number(b.parentElement.dataset.et); if (!Number.isFinite(st)) return; KF.setEase(it, st, b.dataset.ease); commit(); renderInsp(); syncMedia(true); drawFrame(); geSync(); });
       const svg = el.querySelector('.st-csvg');
       if (svg && kt != null) {
@@ -3185,7 +3252,7 @@ window.Studio = (function () {
         body = `<p class="st-note st-inote">Klikni na klip, zvuk alebo text na časovej osi a tu ho upravíš.</p>` + sec('lanes', 'Hlasitosť stôp', '', lanesBody());
       }
       inspIt = item;
-      drawTf();
+      drawTf(); updKeyCtl();
       const key = tab + '|' + [...sel].sort().join(','), oldIb = el.querySelector('.st-ib'), keepScroll = oldIb && key === inspKey ? oldIb.scrollTop : 0;
       el.innerHTML = `${tabs.length > 1 ? `<div class="seg st-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}<div class="st-ib${key !== inspKey ? ' anim' : ''}">${head}${body}</div>`;
       inspKey = key;
@@ -3356,7 +3423,7 @@ window.Studio = (function () {
       ['Prehrávanie', [['Medzerník', 'Prehrať / zastaviť'], ['J · L', '5 s späť / dopredu'], ['← →', 'O snímku (so Shiftom o 1 s)'], ['↑ ↓', 'Predošlý / ďalší strih alebo značka'], ['Home · End', 'Začiatok / koniec'], ['F', 'Celá obrazovka'], ['M', 'Stlmiť náhľad']]],
       ['Strih', [['S', 'Rozdeliť na hlave'], ['Q · W', 'Odrezať začiatok / koniec klipu po hlavu a zavrieť medzeru'], ['Delete', 'Odstrániť (Shift = zavrieť medzeru)'], ['Ctrl + C · X · V', 'Kopírovať / vystrihnúť / vložiť na hlavu'], ['Ctrl + D', 'Duplikovať'], ['Ctrl + Z · Ctrl + Y', 'Späť / znova'], ['N', 'Prichytávanie'], ['Alt + klik', 'Vybrať len video bez zvuku'], ['Ťahanie v prázdnom mieste osi', 'Výber obdĺžnikom (Shift pridá)']]],
       ['Úsek a export', [['I · O', 'Začiatok / koniec úseku'], ['P', 'Uložiť úsek do zoznamu'], ['Alt + X', 'Zrušiť úsek'], ['Shift + medzerník', 'Prehrať úsek dokola']]],
-      ['Náhľad a animácia', [['V', 'Úpravy v náhľade (posun, veľkosť, otočenie)'], ['Ctrl + koliesko', 'Priblížiť náhľad'], ['G', 'Graf keyframov'], ['F9', 'Plynulo (v grafe)'], ['T', 'Pridať text']]],
+      ['Náhľad a animácia', [['A', 'Keyframe na hlave (prvý zapne animáciu, ďalší pridá alebo odstráni)'], ['[ · ]', 'Predošlý / ďalší keyframe'], ['V', 'Úpravy v náhľade (posun, veľkosť, otočenie)'], ['Ctrl + koliesko', 'Priblížiť náhľad'], ['G', 'Graf keyframov'], ['F9', 'Plynulo (v grafe)'], ['T', 'Pridať text']]],
       ['Časová os', [['Koliesko', 'Hore / dole'], ['Alt alebo Shift + koliesko', 'Doľava / doprava'], ['Ctrl + koliesko · + −', 'Priblížiť os'], ['Z', 'Celá os']]]
     ];
     function showKeys() {
@@ -3624,6 +3691,8 @@ window.Studio = (function () {
       if (k === 'w' && !e.ctrlKey && !e.altKey) { e.preventDefault(); rippleTrim('r'); return; }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); jumpEdit(e.key === 'ArrowUp' ? -1 : 1); return; }
       if (k === 's' && !e.ctrlKey) { e.preventDefault(); splitAt(t); return; }
+      if (k === 'a' && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); q('#stKey').click(); return; }
+      if ((e.key === '[' || e.key === ']') && !e.ctrlKey) { e.preventDefault(); jumpKey(e.key === '[' ? -1 : 1); return; }
       if ((k === 'i' || k === 'o') && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         const w = k === 'i' ? 'a' : 'b';
@@ -3822,33 +3891,52 @@ window.Studio = (function () {
     }
 
     /* ---------- prechod z jednoduchého editora (video „preletí“ do náhľadu) ---------- */
+    let flyEl = null;
     async function enter() {
       root.classList.add('enter');
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       const from = opts.fromRect, img = opts.fromImage;
-      if (from && img && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      // obrázok už visí presne nad rámom jednoduchého editora (vytvoril ho on, nech medzi zatvorením a otvorením nič nebliká)
+      let fly = opts.flyEl || null;
+      if (from && (img || fly) && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const to = frame.getBoundingClientRect();
-        const fly = document.createElement('img');
-        fly.className = 'st-fly'; fly.src = img;
-        Object.assign(fly.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px' });
-        document.body.appendChild(fly);
+        if (!fly) {
+          fly = document.createElement('img');
+          fly.className = 'st-fly'; fly.src = img;
+          Object.assign(fly.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px' });
+          document.body.appendChild(fly);
+        }
+        flyEl = fly;
         frame.style.opacity = '0';
-        // cieľ: rovnaký pomer strán ako zdroj, vycentrovaný v ráme náhľadu
+        // cieľ: rovnaký pomer strán ako zdroj, vycentrovaný v ráme náhľadu; jedno spoločné zväčšenie (obraz sa nedeformuje)
         const A = from.width / from.height; let tw = to.width, th = tw / A; if (th > to.height) { th = to.height; tw = th * A; }
-        const tx = to.left + (to.width - tw) / 2, ty = to.top + (to.height - th) / 2;
+        const k = tw / from.width, tx = to.left + (to.width - tw) / 2, ty = to.top + (to.height - th) / 2;
+        // plynulé dobrzdenie bez prekmitu (prekmit vyzeral ako poskočenie)
         const anim = fly.animate([
-          { transform: 'translate(0,0) scale(1,1)' },
-          { transform: `translate(${tx - from.left}px, ${ty - from.top}px) scale(${tw / from.width}, ${th / from.height})` }
-        ], { duration: 520, easing: 'cubic-bezier(.32,1.18,.5,1)', fill: 'forwards' });
+          { transform: 'translate(0,0) scale(1)', borderRadius: '6px' },
+          { transform: `translate(${tx - from.left}px, ${ty - from.top}px) scale(${k})`, borderRadius: (6 / k).toFixed(2) + 'px' }
+        ], { duration: 460, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'forwards' });
         requestAnimationFrame(() => root.classList.add('in'));
         await anim.finished.catch(() => { });
-        frame.style.opacity = '';
-        fly.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' }).finished.then(() => fly.remove());
-      } else { root.classList.add('in'); await new Promise(r => setTimeout(r, 420)); }
+      } else {
+        if (fly) fly.remove();
+        root.classList.add('in'); await new Promise(r => setTimeout(r, 420));
+      }
+    }
+    /* obrázok z prechodu zmizne, až keď je v náhľade skutočný obraz (inak by na chvíľu presvitol prázdny rám) */
+    async function landFly() {
+      const fly = flyEl; flyEl = null;
+      if (!fly) { root.classList.remove('entering'); frame.style.opacity = ''; return; }
+      const v = [...src.values()].map(s => s.video).find(x => x && x.style.visibility !== 'hidden' && x.style.display !== 'none') || [...src.values()].map(s => s.video).find(Boolean);
+      if (v && v.readyState < 2) await Promise.race([new Promise(r => { v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('seeked', r, { once: true }); v.addEventListener('error', r, { once: true }); }), new Promise(r => setTimeout(r, 1500))]);
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      frame.style.opacity = ''; root.classList.remove('entering');
+      fly.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-out', fill: 'forwards' }).finished.then(() => fly.remove(), () => fly.remove());
     }
 
     function close() {
       if (exporting || closed) return;
+      if (flyEl) { flyEl.remove(); flyEl = null; }
       closePreview(true);
       pause(); persist(true);
       closed = true;
@@ -3873,11 +3961,18 @@ window.Studio = (function () {
     // projekt a zvukové stopy pripravuje hlavný proces už počas animácie (animáciu to netrhá, dekódovanie videa až po nej)
     if (opts.projectId) {
       prefetch = api.action('projLoad', { id: opts.projectId }).then(prev => {
-        for (const pth of new Set((prev.items || []).filter(i => i.src).map(i => i.src))) { const pr = trkLimit(() => api.action('extractTracks', { path: pth })); pr.catch(() => { }); trkPre.set(pth, pr); }
+        for (const pth of new Set((prev.items || []).filter(i => i.src).map(i => i.src))) { const pr = trkLimit(() => api.action('extractTracks', { path: pth, fast: true })); pr.catch(() => { }); trkPre.set(pth, pr); }
         return prev;
       });
       prefetch.catch(() => { });
+      // formát projektu (9:16…) treba poznať pred animáciou, inak by náhľad po načítaní poskočil
+      const pv = await Promise.race([prefetch.catch(() => null), new Promise(r => setTimeout(() => r(null), 250))]);
+      if (pv && FMT[pv.fmt]) P.fmt = pv.fmt;
     }
+    // klipy z jednoduchého editora alebo z knižnice: stopy sa začnú pripravovať hneď, popri animácii
+    for (const c of (input.clips || [])) if (c && c.path && !trkPre.has(c.path)) { const pr = trkLimit(() => api.action('extractTracks', { path: c.path, fast: true })); pr.catch(() => { }); trkPre.set(c.path, pr); }
+    if (!opts.projectId && input.aspect && FMT[input.aspect]) P.fmt = input.aspect;
+    root.classList.toggle('entering', !!(opts.fromRect && (opts.fromImage || opts.flyEl)));
     renderAll();
     // najprv dohrá animácia, až potom sa načítavajú zdroje (dekódovanie videa a náhľady by ju inak trhali)
     await enter();
@@ -3885,9 +3980,10 @@ window.Studio = (function () {
     setTimeout(() => root.classList.add('settled'), 650);
     try { await init(); }
     catch (e) { toast('error', 'Advanced editor sa nepodarilo otvoriť', e.message); }
-    if (closed) return;
+    if (closed) { if (flyEl) { flyEl.remove(); flyEl = null; } return; }
     setTimeout(() => root.classList.add('settled'), 1000);
     if (input.t != null) seek(input.t);
+    landFly();
     Studio._state = () => ({ P, sel: [...sel], t, pps });
     Studio._wa = () => WA;
   }

@@ -1,7 +1,7 @@
 {
   "name": "lookatthis",
   "productName": "LookAtThis",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Ľahký replay buffer a nahrávanie obrazovky s viacerými zvukovými stopami a prehrávačom videí.",
   "author": "Alex Troják",
   "repository": "github:Skyramp420/LookAtThis",

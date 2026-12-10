@@ -41,7 +41,7 @@ window.UI = (function () {
     const el = document.createElement('div');
     el.className = 'pop-menu';
     el.innerHTML = items.map((it, i) => it.sep ? '<hr>' : it.head ? `<div class="lbl">${esc(it.head)}</div>` :
-      `<button type="button" data-i="${i}"${it.disabled ? ' disabled' : ''}><i>${it.checked ? I.check : ''}</i><span>${esc(it.label)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>`).join('');
+      `<button type="button" data-i="${i}"${it.disabled ? ' disabled' : ''}${it.img || it.glyph ? ' class="has-img"' : ''}><i>${it.img ? `<img src="${esc(it.img)}" alt="">` : it.glyph ? `<b class="glyph" style="--h:${it.hue || 0}">${esc(it.glyph)}</b>` : it.checked ? I.check : ''}</i><span>${esc(it.label)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ''}</button>`).join('');
     document.body.appendChild(el);
     const r = anchor.getBoundingClientRect();
     el.style.minWidth = Math.max(180, r.width) + 'px';

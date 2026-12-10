@@ -92,12 +92,25 @@ async function steam() {
 
 /* ---------- Epic ---------- */
 async function epic() {
-  const dir = 'C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests';
-  const games = [];
-  let files = []; try { files = (await fsp.readdir(dir)).filter(f => /\.item$/i.test(f)); } catch (e) { return games; }
-  for (const f of files) {
+  // manifesty bývajú v ProgramData, ale launcher môže mať dáta inde (AppDataPath v registri)
+  const q = await reg(['query', 'HKLM\\SOFTWARE\\WOW6432Node\\Epic Games\\EpicGamesLauncher', '/v', 'AppDataPath']);
+  const pd = process.env.ProgramData || 'C:\\ProgramData';
+  const dirs = [...new Set([(/AppDataPath\s+REG_SZ\s+(.+)/i.exec(q) || [])[1], path.join(pd, 'Epic', 'EpicGamesLauncher', 'Data')].filter(Boolean).map(d => path.join(d.trim(), 'Manifests')))];
+  const games = [], items = [];
+  for (const dir of dirs) {
+    let files = []; try { files = (await fsp.readdir(dir)).filter(f => /\.item$/i.test(f)); } catch (e) { continue; }
+    for (const f of files) { try { items.push(JSON.parse(await readText(path.join(dir, f)))); } catch (e) { } }
+    if (items.length) break;
+  }
+  // bez manifestov: aspoň zoznam nainštalovaných hier (bez spúšťacieho súboru, exe nájdeme v priečinku)
+  if (!items.length) {
     try {
-      const j = JSON.parse(await readText(path.join(dir, f)));
+      const li = JSON.parse(await readText(path.join(pd, 'Epic', 'UnrealEngineLauncher', 'LauncherInstalled.dat')));
+      for (const x of li.InstallationList || []) if (x.InstallLocation) items.push({ DisplayName: x.AppName === 'Fortnite' ? 'Fortnite' : path.basename(x.InstallLocation), InstallLocation: x.InstallLocation, AppName: x.AppName });
+    } catch (e) { }
+  }
+  for (const j of items) {
+    try {
       if (!j.DisplayName || !j.InstallLocation || (j.AppCategories && !j.AppCategories.includes('games'))) continue;
       const main = j.LaunchExecutable ? path.join(j.InstallLocation, j.LaunchExecutable) : null;
       const exes = await findExes(j.InstallLocation, 4);
