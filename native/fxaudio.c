@@ -268,21 +268,30 @@ static DWORD root_of(DWORD pid) {
   CloseHandle(snap);
   return pid;
 }
-/* hlasitosť, ktorú má appka (celý strom procesov) v mixéri Windowsu: najvyššia z jej relácií na všetkých
-   výstupoch, stlmená = 0. Vráti 0, keď appka žiadnu reláciu nemá. Process loopback berie zvuk až PO tejto
-   hlasitosti, preto ju vyrovnávame naspäť. */
-static int app_volume(DWORD root, float *outVol) {
+/* hlasitosť, ktorú má appka (celý strom procesov) v mixéri Windowsu. Process loopback berie zvuk až PO nej,
+   preto ju vyrovnávame naspäť. Drahé hľadanie relácií (zoznam procesov + všetky výstupy) beží len raz za
+   pár sekúnd; časté čítanie hlasitosti ide z uložených rozhraní a stojí mikrosekundy. */
+enum { VOLMAX = 16 };
+static ISimpleAudioVolume *g_vol[VOLMAX];
+static IAudioSessionControl *g_volCtl[VOLMAX];
+static int g_nvol;
+static void vol_clear(void) {
+  for (int i = 0; i < g_nvol; i++) { ISimpleAudioVolume_Release(g_vol[i]); IAudioSessionControl_Release(g_volCtl[i]); }
+  g_nvol = 0;
+}
+static void vol_scan(DWORD root) {
   enum { MAXP = 8192 };
   static DWORD pids[MAXP], pars[MAXP];
   int np = 0;
+  vol_clear();
+  if (!root) return;
   HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  if (snap == INVALID_HANDLE_VALUE) return 0;
+  if (snap == INVALID_HANDLE_VALUE) return;
   PROCESSENTRY32W pe = { sizeof pe };
   if (Process32FirstW(snap, &pe)) do { if (np < MAXP) { pids[np] = pe.th32ProcessID; pars[np] = pe.th32ParentProcessID; np++; } } while (Process32NextW(snap, &pe));
   CloseHandle(snap);
-  int found = 0, foundActive = 0; float best = 0.f, bestActive = 0.f;
   IMMDeviceCollection *col = NULL; UINT n = 0;
-  if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(g_enum, eRender, DEVICE_STATE_ACTIVE, &col))) return 0;
+  if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(g_enum, eRender, DEVICE_STATE_ACTIVE, &col))) return;
   IMMDeviceCollection_GetCount(col, &n);
   for (UINT i = 0; i < n; i++) {
     IMMDevice *d = NULL; IAudioSessionManager2 *m = NULL; IAudioSessionEnumerator *se = NULL;
@@ -290,32 +299,26 @@ static int app_volume(DWORD root, float *outVol) {
     if (SUCCEEDED(IMMDevice_Activate(d, &IID_IAudioSessionManager2_, CLSCTX_ALL, NULL, (void **)&m)) &&
         SUCCEEDED(IAudioSessionManager2_GetSessionEnumerator(m, &se))) {
       int cnt = 0; IAudioSessionEnumerator_GetCount(se, &cnt);
-      for (int k = 0; k < cnt; k++) {
+      for (int k = 0; k < cnt && g_nvol < VOLMAX; k++) {
         IAudioSessionControl *c = NULL; IAudioSessionControl2 *c2 = NULL; ISimpleAudioVolume *sv = NULL;
-        DWORD pid = 0; AudioSessionState st = AudioSessionStateInactive;
+        DWORD pid = 0;
         if (FAILED(IAudioSessionEnumerator_GetSession(se, k, &c))) continue;
+        int in = 0;
         if (SUCCEEDED(IAudioSessionControl_QueryInterface(c, &IID_IAudioSessionControl2_, (void **)&c2))) {
           IAudioSessionControl2_GetProcessId(c2, &pid);
           /* patrí relácia do stromu appky? (max. 16 úrovní rodičov) */
-          int in = 0; DWORD x = pid;
-          for (int g = 0; g < 16 && x && !in; g++) {
+          DWORD x = pid;
+          for (int g = 0; g < 16 && x; g++) {
             if (x == root) { in = 1; break; }
             DWORD par = 0; for (int j = 0; j < np; j++) if (pids[j] == x) { par = pars[j]; break; }
             if (par == x) break;
             x = par;
           }
-          if (in && SUCCEEDED(IAudioSessionControl_QueryInterface(c, &IID_ISimpleAudioVolume_, (void **)&sv))) {
-            float v = 1.f; BOOL mute = FALSE;
-            ISimpleAudioVolume_GetMasterVolume(sv, &v); ISimpleAudioVolume_GetMute(sv, &mute);
-            if (mute) v = 0.f;
-            IAudioSessionControl_GetState(c, &st);
-            found = 1; if (v > best) best = v;
-            if (st == AudioSessionStateActive) { foundActive = 1; if (v > bestActive) bestActive = v; }
-            ISimpleAudioVolume_Release(sv);
-          }
           IAudioSessionControl2_Release(c2);
         }
-        IAudioSessionControl_Release(c);
+        if (in && SUCCEEDED(IAudioSessionControl_QueryInterface(c, &IID_ISimpleAudioVolume_, (void **)&sv))) {
+          g_vol[g_nvol] = sv; g_volCtl[g_nvol] = c; g_nvol++; /* c si necháme (stav relácie) */
+        } else IAudioSessionControl_Release(c);
       }
     }
     if (se) IAudioSessionEnumerator_Release(se);
@@ -323,8 +326,22 @@ static int app_volume(DWORD root, float *outVol) {
     IMMDevice_Release(d);
   }
   IMMDeviceCollection_Release(col);
+}
+/* najvyššia hlasitosť z relácií appky (hrajúca má prednosť), stlmená = 0; 0 = appka nemá reláciu */
+static int vol_read(float *outVol) {
+  int found = 0, foundActive = 0; float best = 0.f, bestActive = 0.f;
+  for (int i = 0; i < g_nvol; i++) {
+    float v = 1.f; BOOL mute = FALSE; AudioSessionState st = AudioSessionStateInactive;
+    if (FAILED(ISimpleAudioVolume_GetMasterVolume(g_vol[i], &v))) continue;
+    ISimpleAudioVolume_GetMute(g_vol[i], &mute);
+    if (mute) v = 0.f;
+    IAudioSessionControl_GetState(g_volCtl[i], &st);
+    if (st == AudioSessionStateExpired) continue;
+    found = 1; if (v > best) best = v;
+    if (st == AudioSessionStateActive) { foundActive = 1; if (v > bestActive) bestActive = v; }
+  }
   if (!found) return 0;
-  *outVol = foundActive ? bestActive : best; /* hrajúca relácia má prednosť */
+  *outVol = foundActive ? bestActive : best;
   return 1;
 }
 static int alive(DWORD pid) {
@@ -651,7 +668,8 @@ int main(void) {
   Source src = { 0 };
   src.evt = CreateEventW(NULL, FALSE, FALSE, NULL);
   DWORD boundPid = 0;
-  ULONGLONG lastTry = 0, lastFg = 0, lastVol = 0;
+  ULONGLONG lastTry = 0, lastFg = 0, lastVol = 0, lastScan = 0;
+  DWORD scannedPid = 0;
   int lastPct = -1;
 
   LARGE_INTEGER freq, t0, now;
@@ -747,11 +765,15 @@ int main(void) {
       if (!alive(boundPid)) { src_close(&src); boundPid = 0; ev("missing", procExe, "process"); }
     }
 
-    /* ---- plná hlasitosť: hlasitosť appky v mixéri Windowsu vyrovnaj naspäť (každých 300 ms) */
-    if (fullVolume && (mode == 1 || mode == 2) && tick - lastVol > 300) {
+    /* ---- plná hlasitosť: hlasitosť appky v mixéri Windowsu vyrovnaj naspäť (čítanie každých 250 ms) */
+    if (fullVolume && (mode == 1 || mode == 2) && tick - lastVol > 250) {
       lastVol = tick;
       float v = 1.f; int pct = 100;
-      if (boundPid && app_volume(boundPid, &v)) {
+      /* relácie hľadaj nanovo len pri zmene appky, raz za 3 s, alebo kým appka ešte nijakú nemá (raz za 1 s) */
+      if (boundPid != scannedPid || tick - lastScan > 3000 || (!g_nvol && boundPid && tick - lastScan > 1000)) {
+        vol_scan(boundPid); scannedPid = boundPid; lastScan = tick;
+      }
+      if (boundPid && vol_read(&v)) {
         pct = (int)(v * 100.f + .5f);
         /* pod 2 % (alebo stlmené) už v zvuku nič nie je, zosilnenie by vytiahlo len šum */
         g_gainT = v >= 0.02f ? 1.f / v : 1.f;
