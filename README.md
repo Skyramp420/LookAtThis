@@ -53,6 +53,8 @@ Clip má názov podľa hry, napríklad `VALORANT 2026-10-16 20-15-01.mp4`. Uklad
 2. **Systém**: všetko, čo počuješ, **okrem hlasového chatu** (ten má vlastnú stopu, takže v strihu nie je dvakrát). Vypneš to v *Zvuk → Systém → Bez Discordu*, potom je to obyčajný loopback zariadenia, na ktorom počúvaš.
 3. **Hra**: len zvuk hry. Automaticky sa chytí appka v popredí na celú obrazovku alebo borderless.
 4. **Discord**: len hlasový chat (appku vieš zmeniť, napr. na TeamSpeak)
+
+Hra a chat sa nahrávajú **naplno**, aj keď ich pri hraní stíšiš v mixéri hlasitosti Windowsu (*Zvuk → Hra a chat naplno*). Úplne stlmenú appku nahrať nejde.
 5. **Mikrofón**
 
 V DaVinci Resolve aj Premiere sa každá stopa naimportuje zvlášť a s názvom.

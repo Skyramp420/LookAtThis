@@ -1,6 +1,9 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.1', items: [
+      'Hra a hlasový chat sa nahrajú naplno, aj keď si ich pri hraní stíšiš v mixéri hlasitosti Windowsu. Appka si hlasitosť appky stráži a vyrovná ju naspäť, v Zvuk pri stope vidíš napr. „vo Windowse na 30 %, nahráva sa naplno“. Vypneš to v Zvuk → Hra a chat naplno.'
+    ] },
     { v: '1.2.0', items: [
       'Viac hier v jednom zázname: keď sa počas nahrávky alebo clipu vystriedajú hry, pri hre na karte je „+1“, „+2“… Klik ukáže všetky hry s časom, kedy sa začali a ako dlho sa hrali, a klik na hru pustí záznam presne od toho miesta. Filter hier a hľadanie nájdu záznam pod každou z nich.',
       'Advanced editor: pri prehrávaní pribudlo tlačidlo Keyframe (skratka A). Vždy ukazuje, čo klik spraví: Animovať → Pridať → Keyframe (odstráni). Keď animácia beží a hlava nie je na keyframe, jemne svieti: zmena polohy, veľkosti či otočenia ho pridá sama. Šípky vedľa neho (alebo [ a ]) skáču medzi keyframami.',
