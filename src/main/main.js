@@ -1628,7 +1628,7 @@ app.whenReady().then(async () => {
   if (!store.get().beepDefault) store.set({ beepDefault: true, ...(store.get().clipSound === 'clap' ? { clipSound: 'beep' } : {}) });
   const s = store.get();
   nativeTheme.themeSource = s.appearance === 'auto' ? 'system' : s.appearance;
-  engine = new Engine({ ffmpeg: FFMPEG, fxaudio: FXAUDIO, tmpRoot: TMP, log });
+  engine = new Engine({ ffmpeg: FFMPEG, fxaudio: FXAUDIO, tmpRoot: TMP, recRoot: path.join(USER, 'recording'), log });
   obs = new Obs({ log });
   checkObs();
   proxies = new Proxies({ ffmpeg: FFMPEG, dir: path.join(CACHE, 'proxy'), log, pickFam: () => engine.pickEncoder(store.get()).fam });
@@ -1642,6 +1642,12 @@ app.whenReady().then(async () => {
   readSystem().then(pushState);
   fs.mkdirSync(TMP, { recursive: true });
   engine.removeOld();
+  // nahrávka rozbehnutá pri páde appky / vypnutí PC: z bezpečnej kópie sa poskladá a dá do knižnice
+  engine.settings = engine.settings || s;
+  engine.recoverRecordings(s.clipsDir).then(list => {
+    for (const r of list) store.setMeta(r.path, { kind: 'rec', duration: r.seconds });
+    if (list.length) { invalidateClips(); pushState(); toast('ok', list.length > 1 ? 'Obnovené nahrávky' : 'Nahrávka obnovená', 'Appka sa počas nahrávania zavrela. Nahrávku som poskladal a je v knižnici.'); }
+  }).catch(e => log.warn('obnova nahrávok', e.message));
   try { fs.rmSync(EDIT, { recursive: true, force: true }); } catch (e) { }
   // cache editorov ostáva, len sa udrží pod limitom (stopy ~3 GB, proxy si stráži sám ~6 GB)
   setTimeout(() => { pruneDir(path.join(CACHE, 'tracks'), 3e9); proxies.prune(); }, 20000);
