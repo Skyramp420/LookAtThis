@@ -495,7 +495,7 @@ function pushState() { clearTimeout(pushT); pushT = setTimeout(() => { send('sta
 function toast(kind, title, body, extra) { send('event', { type: 'toast', kind, title, body, ...extra }); }
 
 /* ---------- akcie ---------- */
-const CAPTURE_KEYS = ['powerSave', 'monitor', 'fps', 'resolution', 'quality', 'encoder', 'codec', 'cursor', 'tracks', 'games', 'exclude', 'sysNoVoice'];
+const CAPTURE_KEYS = ['powerSave', 'monitor', 'fps', 'resolution', 'quality', 'encoder', 'codec', 'cursor', 'tracks', 'games', 'exclude', 'sysNoVoice', 'fullVolume'];
 let restartT = null;
 
 /* okno (z fxkeys) → výrez 0–1 vzhľadom na nahrávaný monitor; null pri celej obrazovke / inom monitore */

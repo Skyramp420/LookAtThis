@@ -193,8 +193,10 @@ class Engine extends EventEmitter {
       if (t.without) a.push('--without', t.without);
     } else if (t.kind === 'process') {
       a.push('--process', t.exe || 'Discord.exe');
+      if (s.fullVolume !== false) a.push('--full-volume');
     } else {
       a.push('--foreground');
+      if (s.fullVolume !== false) a.push('--full-volume');
       // vlastný zoznam + všetky nainštalované hry → spozná ich aj v okne, nielen na celú obrazovku
       const games = [...new Set([...(s.games || []), ...(this.detectedExes || []).map(e => e + '.exe')])];
       if (games.length) a.push('--games', games.join(','));
@@ -375,6 +377,8 @@ class Engine extends EventEmitter {
   onHelper(t, m) {
     const tr = this.tracks[t.id]; if (!tr) return;
     if (m.ev === 'lvl') { tr.level = m.v; return; }
+    // hlasitosť appky v mixéri Windowsu (fxaudio ju pri plnej hlasitosti vyrovnáva naspäť)
+    if (m.ev === 'appvol') { tr.appVol = m.v; this.emit('track', { id: t.id, ...tr }); return; }
     if (m.ev === 'fmt') { this.log.info(`stopa ${t.id}: zariadenie ${m.rate} Hz, ${m.ch} ${m.ch === 1 ? 'kanál' : m.ch < 5 ? 'kanály' : 'kanálov'}, ${m.float ? 'float' : m.bits + '-bit'}, prevod robí LookAtThis (nie Windows)`); return; }
     if (m.ev === 'epoch') { this.log.info(`stopa ${t.id}: zarovnaná na spoločný začiatok (+${m.shift} ms)`); return; }
     if (m.ev === 'fallback') { this.log.warn(`stopa ${t.id}: Windows nevie zachytiť zvuk bez ${m.name}, beriem celý výstup zariadenia`); return; }

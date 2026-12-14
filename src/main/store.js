@@ -31,6 +31,7 @@ function defaults(videosDir) {
     games: [],
     exclude: DEFAULT_EXCLUDE.slice(),
     mixTrack: true,
+    fullVolume: true, // hra a chat sa nahrajú naplno, aj keď ich stíšiš v mixéri hlasitosti Windowsu
     sysNoVoice: true, // hlasový chat (stopa Discord) nebude aj v stope Systém
     playerSources: [], // záložka Prehrávač: { type: 'file' | 'folder', path } — odkazy, nič sa nekopíruje
     gameNames: {},

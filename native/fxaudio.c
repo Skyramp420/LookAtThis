@@ -15,6 +15,8 @@
  *   --foreground             zvuk z hry v popredí (fullscreen / borderless okno)
  *   --games a.exe,b.exe      tieto appky ber ako hry, aj keď nie sú na celú obrazovku
  *   --exclude a.exe,b.exe    tieto appky v režime --foreground nikdy neber
+ *   --full-volume            hra/appka sa nahrá naplno, aj keď ju stíšiš v mixéri hlasitosti Windowsu
+ *                            (hlasitosť jej relácie sa vyrovná naspäť; stlmenú appku sa obnoviť nedá)
  *   --without app.exe        systémový zvuk BEZ tejto appky (napr. Discord, ktorý má vlastnú stopu);
  *                            zachytáva všetky appky okrem nej (process loopback, režim exclude). Keď to
  *                            Windows nevie, použije sa obyčajný loopback zariadenia z --device/--name.
@@ -56,6 +58,7 @@ DEFINE_GUID(IID_IMMDeviceEnumerator_, 0xA95664D2, 0x9614, 0x4F35, 0xA7, 0x46, 0x
 DEFINE_GUID(IID_IAudioClient_, 0x1CB9AD4C, 0xDBFA, 0x4c32, 0xB1, 0x78, 0xC2, 0xF5, 0x68, 0xA7, 0x03, 0xB2);
 DEFINE_GUID(IID_IAudioCaptureClient_, 0xC8ADBD64, 0xE71E, 0x48a0, 0xA4, 0xDE, 0x18, 0x5C, 0x39, 0x5C, 0xD3, 0x17);
 DEFINE_GUID(IID_IAudioSessionManager2_, 0x77AAAA8D, 0xA6B6, 0x4D85, 0xB0, 0xE4, 0x7B, 0xE3, 0x8B, 0xD0, 0x3B, 0x14);
+DEFINE_GUID(IID_ISimpleAudioVolume_, 0x87CE5498, 0x68D6, 0x44E5, 0x92, 0x15, 0x6D, 0xA4, 0x7E, 0xF8, 0x83, 0xD8);
 DEFINE_GUID(IID_IAudioSessionControl2_, 0xbfb7ff88, 0x7239, 0x4fc9, 0x8f, 0xa2, 0x07, 0xc9, 0x50, 0xbe, 0x9c, 0x6d);
 DEFINE_GUID(IID_IAgileObject_, 0x94ea2b94, 0xe9cc, 0x49e0, 0xc0, 0xff, 0xee, 0x64, 0xca, 0x8f, 0x5b, 0x90);
 DEFINE_GUID(IID_IUnknown_, 0x00000000, 0x0000, 0x0000, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46);
@@ -265,6 +268,65 @@ static DWORD root_of(DWORD pid) {
   CloseHandle(snap);
   return pid;
 }
+/* hlasitosť, ktorú má appka (celý strom procesov) v mixéri Windowsu: najvyššia z jej relácií na všetkých
+   výstupoch, stlmená = 0. Vráti 0, keď appka žiadnu reláciu nemá. Process loopback berie zvuk až PO tejto
+   hlasitosti, preto ju vyrovnávame naspäť. */
+static int app_volume(DWORD root, float *outVol) {
+  enum { MAXP = 8192 };
+  static DWORD pids[MAXP], pars[MAXP];
+  int np = 0;
+  HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (snap == INVALID_HANDLE_VALUE) return 0;
+  PROCESSENTRY32W pe = { sizeof pe };
+  if (Process32FirstW(snap, &pe)) do { if (np < MAXP) { pids[np] = pe.th32ProcessID; pars[np] = pe.th32ParentProcessID; np++; } } while (Process32NextW(snap, &pe));
+  CloseHandle(snap);
+  int found = 0, foundActive = 0; float best = 0.f, bestActive = 0.f;
+  IMMDeviceCollection *col = NULL; UINT n = 0;
+  if (FAILED(IMMDeviceEnumerator_EnumAudioEndpoints(g_enum, eRender, DEVICE_STATE_ACTIVE, &col))) return 0;
+  IMMDeviceCollection_GetCount(col, &n);
+  for (UINT i = 0; i < n; i++) {
+    IMMDevice *d = NULL; IAudioSessionManager2 *m = NULL; IAudioSessionEnumerator *se = NULL;
+    if (FAILED(IMMDeviceCollection_Item(col, i, &d))) continue;
+    if (SUCCEEDED(IMMDevice_Activate(d, &IID_IAudioSessionManager2_, CLSCTX_ALL, NULL, (void **)&m)) &&
+        SUCCEEDED(IAudioSessionManager2_GetSessionEnumerator(m, &se))) {
+      int cnt = 0; IAudioSessionEnumerator_GetCount(se, &cnt);
+      for (int k = 0; k < cnt; k++) {
+        IAudioSessionControl *c = NULL; IAudioSessionControl2 *c2 = NULL; ISimpleAudioVolume *sv = NULL;
+        DWORD pid = 0; AudioSessionState st = AudioSessionStateInactive;
+        if (FAILED(IAudioSessionEnumerator_GetSession(se, k, &c))) continue;
+        if (SUCCEEDED(IAudioSessionControl_QueryInterface(c, &IID_IAudioSessionControl2_, (void **)&c2))) {
+          IAudioSessionControl2_GetProcessId(c2, &pid);
+          /* patrí relácia do stromu appky? (max. 16 úrovní rodičov) */
+          int in = 0; DWORD x = pid;
+          for (int g = 0; g < 16 && x && !in; g++) {
+            if (x == root) { in = 1; break; }
+            DWORD par = 0; for (int j = 0; j < np; j++) if (pids[j] == x) { par = pars[j]; break; }
+            if (par == x) break;
+            x = par;
+          }
+          if (in && SUCCEEDED(IAudioSessionControl_QueryInterface(c, &IID_ISimpleAudioVolume_, (void **)&sv))) {
+            float v = 1.f; BOOL mute = FALSE;
+            ISimpleAudioVolume_GetMasterVolume(sv, &v); ISimpleAudioVolume_GetMute(sv, &mute);
+            if (mute) v = 0.f;
+            IAudioSessionControl_GetState(c, &st);
+            found = 1; if (v > best) best = v;
+            if (st == AudioSessionStateActive) { foundActive = 1; if (v > bestActive) bestActive = v; }
+            ISimpleAudioVolume_Release(sv);
+          }
+          IAudioSessionControl2_Release(c2);
+        }
+        IAudioSessionControl_Release(c);
+      }
+    }
+    if (se) IAudioSessionEnumerator_Release(se);
+    if (m) IAudioSessionManager2_Release(m);
+    IMMDevice_Release(d);
+  }
+  IMMDeviceCollection_Release(col);
+  if (!found) return 0;
+  *outVol = foundActive ? bestActive : best; /* hrajúca relácia má prednosť */
+  return 1;
+}
 static int alive(DWORD pid) {
   HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, pid);
   if (!h) return 0;
@@ -416,6 +478,8 @@ static int src_start(Source *s, IAudioClient *client, int loopback, int device) 
 /* kruhový buffer s float vzorkami (interleaved stereo) */
 static float g_ring[RING_FRAMES * CH];
 static size_t g_head, g_count; /* head = index najstaršieho rámca */
+/* vyrovnanie hlasitosti appky z mixéra Windowsu: g_gainT = cieľ, g_gain sa k nemu plynulo blíži (bez lupnutia) */
+static float g_gain = 1.f, g_gainT = 1.f;
 
 static void ring_push(const float *src, size_t frames) {
   if (frames > RING_FRAMES) { src += (frames - RING_FRAMES) * CH; frames = RING_FRAMES; }
@@ -423,8 +487,14 @@ static void ring_push(const float *src, size_t frames) {
     size_t pos = (g_head + g_count) % RING_FRAMES;
     if (g_count == RING_FRAMES) { g_head = (g_head + 1) % RING_FRAMES; g_count--; }
     pos = (g_head + g_count) % RING_FRAMES;
-    g_ring[pos * CH] = src ? src[i * CH] : 0.f;
-    g_ring[pos * CH + 1] = src ? src[i * CH + 1] : 0.f;
+    g_gain += (g_gainT - g_gain) * 0.0015f; /* ~15 ms pri 48 kHz */
+    float l = src ? src[i * CH] * g_gain : 0.f, r = src ? src[i * CH + 1] * g_gain : 0.f;
+    if (g_gain > 1.0001f) { /* zosilnené: nikdy nie nad plnú úroveň */
+      if (l > 1.f) l = 1.f; else if (l < -1.f) l = -1.f;
+      if (r > 1.f) r = 1.f; else if (r < -1.f) r = -1.f;
+    }
+    g_ring[pos * CH] = l;
+    g_ring[pos * CH + 1] = r;
     g_count++;
   }
 }
@@ -563,6 +633,7 @@ int main(void) {
   const wchar_t *without = arg(argc, argv, L"--without");
   int useDefault = flag(argc, argv, L"--default");
   int foreground = flag(argc, argv, L"--foreground");
+  int fullVolume = flag(argc, argv, L"--full-volume");
   EDataFlow flow = (flowS && wcscmp(flowS, L"capture") == 0) ? eCapture : eRender;
   /* 0 zariadenie, 1 proces, 2 popredie, 3 všetko okrem appky (systém bez Discordu) */
   int mode = foreground ? 2 : procExe ? 1 : (without && *without && flow == eRender) ? 3 : 0;
@@ -580,7 +651,8 @@ int main(void) {
   Source src = { 0 };
   src.evt = CreateEventW(NULL, FALSE, FALSE, NULL);
   DWORD boundPid = 0;
-  ULONGLONG lastTry = 0, lastFg = 0;
+  ULONGLONG lastTry = 0, lastFg = 0, lastVol = 0;
+  int lastPct = -1;
 
   LARGE_INTEGER freq, t0, now;
   QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&t0);
@@ -673,6 +745,22 @@ int main(void) {
     if (mode == 1 && boundPid && tick - lastTry > 2000) {
       lastTry = tick;
       if (!alive(boundPid)) { src_close(&src); boundPid = 0; ev("missing", procExe, "process"); }
+    }
+
+    /* ---- plná hlasitosť: hlasitosť appky v mixéri Windowsu vyrovnaj naspäť (každých 300 ms) */
+    if (fullVolume && (mode == 1 || mode == 2) && tick - lastVol > 300) {
+      lastVol = tick;
+      float v = 1.f; int pct = 100;
+      if (boundPid && app_volume(boundPid, &v)) {
+        pct = (int)(v * 100.f + .5f);
+        /* pod 2 % (alebo stlmené) už v zvuku nič nie je, zosilnenie by vytiahlo len šum */
+        g_gainT = v >= 0.02f ? 1.f / v : 1.f;
+      } else g_gainT = 1.f;
+      if (!boundPid) pct = -1;
+      if (pct != lastPct) {
+        lastPct = pct;
+        if (pct >= 0) { fprintf(stderr, "{\"ev\":\"appvol\",\"v\":%d}\n", pct); fflush(stderr); }
+      }
     }
 
     /* ---- čakaj na dáta (max 10 ms) a vyber ich */

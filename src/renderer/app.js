@@ -1278,7 +1278,10 @@
     }
     if (live.status === 'bound') {
       const cls = live.how === 'default' && (t.deviceId || t.deviceName) ? 'warn' : 'ok';
-      return `<div class="status ${cls}"><b>${esc(live.name || '—')}</b><span>· ${esc(how)}</span></div>`;
+      // stíšená v mixéri Windowsu: povedz, že sa aj tak nahráva naplno (alebo že stlmená sa nahrať nedá)
+      const av = S.settings.fullVolume !== false && (t.kind === 'process' || t.kind === 'foreground') && live.appVol != null && live.appVol < 100
+        ? (live.appVol < 2 ? ' · vo Windowse stlmená, nahráva sa ticho' : ` · vo Windowse na ${live.appVol} %, nahráva sa naplno`) : '';
+      return `<div class="status ${cls}"><b>${esc(live.name || '—')}</b><span>· ${esc(how)}${esc(av)}</span></div>`;
     }
     if (live.status === 'missing') {
       if (t.kind === 'foreground') return `<div class="status">Čakám na hru na celú obrazovku…</div>`;
@@ -1321,11 +1324,15 @@
       </div>`;
     }).join('')}</div>
     <div class="box" style="margin-top:14px"><div class="row">
+      <div class="grow"><b>Hra a chat naplno</b><span>Nahrajú sa v plnej hlasitosti, aj keď si ich pri hraní stíšiš v mixéri hlasitosti Windowsu. Úplne stlmenú appku (0 % alebo stlmiť) nahrať nejde, v zvuku vtedy nič nie je.</span></div>
+      <label class="toggle"><input type="checkbox" id="fullVolume" ${s.fullVolume !== false ? 'checked' : ''}></label></div></div>
+    <div class="box" style="margin-top:14px"><div class="row">
       <div class="grow"><b>Stopa 1 = mix ${voiceApp() ? 'systému, chatu a mikrofónu' : 'systému a mikrofónu'}</b><span>Prehrávače a Discord hrajú len prvú stopu. Takto v nej budeš počuť všetko, ostatné stopy ostanú zvlášť na strih.</span></div>
       <label class="toggle"><input type="checkbox" id="mixTrack" ${s.mixTrack ? 'checked' : ''}></label></div></div>`;
     $$('[data-on]', root).forEach(cb => cb.addEventListener('change', () => setTrack(cb.closest('[data-track]').dataset.track, { on: cb.checked })));
     $$('[data-refresh]', root).forEach(b => b.addEventListener('click', async () => { b.disabled = true; await api.action('refreshDevices'); b.disabled = false; toast('ok', 'Načítané', `${S.devices.render.length} výstupov, ${S.devices.capture.length} vstupov, ${S.sessions.length} appiek so zvukom`); }));
     $('#mixTrack', root).addEventListener('change', e => save({ mixTrack: e.target.checked }));
+    $('#fullVolume', root).addEventListener('change', e => save({ fullVolume: e.target.checked }));
     const nv = $('#sysNoVoice', root); if (nv) nv.addEventListener('change', e => save({ sysNoVoice: e.target.checked }));
     // oneskorenie stopy: ukladá sa až po chvíli (každá zmena reštartuje buffer)
     $$('[data-lat]', root).forEach(b => b.addEventListener('click', () => {
