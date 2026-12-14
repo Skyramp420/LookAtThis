@@ -1,6 +1,12 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.2', items: [
+      'Dlhé nahrávky už neprídu o kusy: appka si segmenty nahrávky priebežne odkladá do vlastného priečinka (bez miesta navyše), takže prežijú, aj keď ich z dočasného priečinka Windowsu niečo zmaže.',
+      'Keď sa počas nahrávky buffer reštartuje (napr. hra prepne režim obrazovky), časti sa spoja do jedného súboru aj vtedy, keď sa to predtým nedalo.',
+      'Nahrávka rozbehnutá pri páde appky alebo vypnutí PC sa po ďalšom spustení sama poskladá a objaví v knižnici ako „Obnovená nahrávka“.',
+      'Hlasitosť appky pre nahrávanie naplno sa sleduje ešte úspornejšie.'
+    ] },
     { v: '1.2.1', items: [
       'Hra a hlasový chat sa nahrajú naplno, aj keď si ich pri hraní stíšiš v mixéri hlasitosti Windowsu. Appka si hlasitosť appky stráži a vyrovná ju naspäť, v Zvuk pri stope vidíš napr. „vo Windowse na 30 %, nahráva sa naplno“. Vypneš to v Zvuk → Hra a chat naplno.'
     ] },

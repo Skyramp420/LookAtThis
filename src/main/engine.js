@@ -57,9 +57,12 @@ function run(bin, args, opts = {}) {
 }
 
 class Engine extends EventEmitter {
-  constructor({ ffmpeg, fxaudio, tmpRoot, log }) {
+  constructor({ ffmpeg, fxaudio, tmpRoot, recRoot, log }) {
     super();
     this.ffmpeg = ffmpeg; this.fxaudio = fxaudio; this.tmpRoot = tmpRoot; this.log = log || console;
+    // nahrávka si segmenty drží mimo dočasného priečinka (pevné odkazy = žiadne miesto navyše):
+    // keď ich v Teme čokoľvek zmaže, nahrávka o ne nepríde
+    this.recRoot = recRoot || path.join(path.dirname(tmpRoot), 'LookAtThis-rec');
     this.state = 'off';        // off | starting | on | error
     this.error = '';
     this.encoderUsed = '';
@@ -235,7 +238,6 @@ class Engine extends EventEmitter {
     }
     this.dir = path.join(this.tmpRoot, String(Date.now()));
     fs.mkdirSync(this.dir, { recursive: true });
-    if (this.recording) this.recording.parts.push({ dir: this.dir, startIdx: 0 });
     const without = voiceExcluded(s);
     const tracks = (s.tracks || []).filter(t => t.on).map(t => t.id === 'system' && without ? { ...t, without, name: `${t.name} (bez ${voiceLabel(without)})` } : t);
     this.tracks = {};
@@ -302,6 +304,7 @@ class Engine extends EventEmitter {
     this.liveSince = Date.now();
     this.trackOrder = pipes.map(p => p.t);
     this.dirTracks.set(this.dir, this.trackOrder);
+    if (this.recording) this.addRecPart(this.dir, 0);
     const startedAt = Date.now();
     proc.stderr.on('data', d => { errTail = (errTail + d).slice(-3000); });
     proc.on('error', e => { errTail += e.message; });
@@ -456,6 +459,7 @@ class Engine extends EventEmitter {
     return Math.min(Math.floor((Date.now() - this.liveSince) / 1000), (this.settings && this.settings.bufferSeconds) || 60);
   }
   clean() {
+    if (this.recording) this.secureRec(false);
     const bufS = (this.settings && this.settings.bufferSeconds) || 60;
     // predošlé behy: kým ich môže potrebovať clip (aktuálny beh je kratší ako buffer) alebo nahrávka
     const live = this.liveSince ? (Date.now() - this.liveSince) / 1000 : 0;
@@ -484,6 +488,63 @@ class Engine extends EventEmitter {
         if (!keepDirs.has(p)) fs.rmSync(p, { recursive: true, force: true });
       }
     } catch (e) { }
+  }
+
+  /* ---------- nahrávka: bezpečná kópia segmentov ----------
+     Každá časť nahrávky (beh bufferu) má v recRoot\<začiatok>\p<N>\ pevné odkazy na svoje segmenty. Pevný odkaz
+     nezaberá miesto navyše a súbor prežije, aj keď ho niečo v Teme zmaže (iný program, čistenie disku, chyba).
+     Na inom disku (Temp a AppData na rôznych jednotkách) sa segment skopíruje. */
+  addRecPart(dir, startIdx) {
+    const r = this.recording; if (!r) return;
+    const n = r.parts.length, keep = path.join(r.keepDir, 'p' + n);
+    try { fs.mkdirSync(keep, { recursive: true }); } catch (e) { }
+    const order = this.dirTracks.get(dir) || this.trackOrder || [];
+    r.parts.push({ dir, startIdx, keep, ids: order.map(t => t.id).join('|'), lastIdx: startIdx - 1, done: new Set() });
+    this.dirTracks.set(keep, order);
+    this.writeRecMeta();
+  }
+  writeRecMeta() {
+    const r = this.recording; if (!r) return;
+    try {
+      fs.writeFileSync(path.join(r.keepDir, 'rec.json'), JSON.stringify({
+        since: r.since, game: r.game || '', mix: !!(this.settings && this.settings.mixTrack),
+        parts: r.parts.map(pt => ({ keep: path.basename(pt.keep), tracks: (this.dirTracks.get(pt.keep) || []).map(t => ({ id: t.id, name: t.name, without: t.without || '' })) }))
+      }));
+    } catch (e) { }
+  }
+  secureRec(final) {
+    const r = this.recording; if (!r) return;
+    for (const pt of r.parts) {
+      const segs = this.segments(pt.dir).filter(x => x.idx >= pt.startIdx);
+      // odložené segmenty zmizli z priečinka behu: niečo maže dočasné súbory (zapíš to, nech sa dá dohľadať čo)
+      if (pt.done.size) {
+        const have = new Set(segs.map(x => x.idx)); let gone = 0;
+        for (const i of pt.done) if (!have.has(i)) gone++;
+        if (gone > (pt.goneLogged || 0) + 5) { pt.goneLogged = gone; this.log.warn(`nahrávka: z ${pt.dir} zmizlo ${gone} segmentov (nahrávka je v bezpečnej kópii, nič nechýba)`); }
+      }
+      // posledný segment bežiaceho behu sa ešte zapisuje → ten až nabudúce (alebo pri zastavení)
+      const open = !final && pt.dir === this.dir && this.proc ? (segs.length ? segs[segs.length - 1].idx : -1) : -1;
+      for (const sg of segs) {
+        if (sg.idx === open || pt.done.has(sg.idx)) continue;
+        const src = path.join(pt.dir, sg.f), dst = path.join(pt.keep, sg.f);
+        try { fs.linkSync(src, dst); }
+        catch (e) {
+          if (e.code === 'EEXIST') { /* už je */ }
+          else if (e.code === 'ENOENT') continue;
+          else { try { fs.copyFileSync(src, dst); } catch (x) { this.log.warn(`nahrávka: segment ${sg.f} sa nedal odložiť: ${x.message}`); continue; } }
+        }
+        // diera v poradí = niečo segmenty zmazalo skôr, než sme ich stihli odložiť (nemalo by sa stať)
+        if (sg.idx > pt.lastIdx + 1 && pt.lastIdx >= pt.startIdx - 1 && pt.done.size) this.log.warn(`nahrávka: v časti ${path.basename(pt.keep)} chýbajú segmenty ${pt.lastIdx + 1}–${sg.idx - 1} (niekto ich zmazal z ${pt.dir})`);
+        pt.done.add(sg.idx); if (sg.idx > pt.lastIdx) pt.lastIdx = sg.idx;
+      }
+    }
+  }
+  /* segmenty jednej časti z bezpečnej kópie (a čo by tam chýbalo, z priečinka behu) */
+  recSegments(pt) {
+    const map = new Map();
+    for (const sg of this.segments(pt.keep)) map.set(sg.idx, sg);
+    for (const sg of this.segments(pt.dir)) if (sg.idx >= pt.startIdx && !map.has(sg.idx)) map.set(sg.idx, sg);
+    return [...map.values()].sort((a, b) => a.idx - b.idx);
   }
 
   /* poskladaj segmenty do mp4: TS sa dá spojiť za sebou bajt po bajte, tak ich len pošleme ffmpegu do stdin */
@@ -717,23 +778,70 @@ class Engine extends EventEmitter {
       for (let i = 0; i < 40 && this.state !== 'on'; i++) await sleep(250);
       if (this.state !== 'on') throw new Error(this.error || 'Nahrávanie sa nepodarilo spustiť');
     }
-    const segs = this.segments();
-    this.recording = { parts: [{ dir: this.dir, startIdx: segs.length ? segs[segs.length - 1].idx : 0 }], since: Date.now() };
+    const segs = this.segments(), since = Date.now();
+    this.recording = { parts: [], since, keepDir: path.join(this.recRoot, String(since)) };
+    try { fs.mkdirSync(this.recording.keepDir, { recursive: true }); } catch (e) { this.log.warn('nahrávka: bezpečný priečinok', e.message); }
+    this.addRecPart(this.dir, segs.length ? segs[segs.length - 1].idx : 0);
     this.setState(this.state);
+  }
+
+  dropRec(rec) {
+    try { fs.rmSync(rec.keepDir, { recursive: true, force: true }); } catch (e) { }
+    for (const pt of rec.parts) this.dirTracks.delete(pt.keep);
+  }
+  /* appka spadla (alebo PC zhaslo) počas nahrávania: bezpečná kópia ostala → poskladaj z nej nahrávku */
+  async recoverRecordings(outDir) {
+    const found = [];
+    let dirs = []; try { dirs = fs.readdirSync(this.recRoot); } catch (e) { return found; }
+    for (const d of dirs) {
+      const kd = path.join(this.recRoot, d);
+      if (this.recording && this.recording.keepDir === kd) continue;
+      let meta = null; try { meta = JSON.parse(fs.readFileSync(path.join(kd, 'rec.json'), 'utf8')); } catch (e) { }
+      if (!this.settings) this.settings = { mixTrack: !!(meta && meta.mix) };
+      const parts = ((meta && meta.parts) || []).map(p => ({ keep: path.join(kd, p.keep), tracks: p.tracks || [] })).filter(p => this.segments(p.keep).length);
+      if (!parts.length) { try { fs.rmSync(kd, { recursive: true, force: true }); } catch (e) { } continue; }
+      try {
+        fs.mkdirSync(outDir, { recursive: true });
+        const when = new Date(Number(meta.since) || Date.now()), pad = n => String(n).padStart(2, '0');
+        const base = path.join(outDir, `Obnovená nahrávka ${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}-${pad(when.getMinutes())}-${pad(when.getSeconds())}`);
+        const files = [];
+        for (let i = 0; i < parts.length; i++) {
+          this.dirTracks.set(parts[i].keep, parts[i].tracks);
+          const f = parts.length > 1 ? `${base} (časť ${i + 1}).mp4` : `${base}.mp4`;
+          await this.mux(this.segments(parts[i].keep), f, { game: meta.game || '' });
+          files.push(f);
+        }
+        let out = files[0];
+        if (files.length > 1 && parts.every(p => p.tracks.map(t => t.id).join('|') === parts[0].tracks.map(t => t.id).join('|')) && await this.joinParts(files, `${base}.mp4`)) {
+          for (const f of files) try { fs.unlinkSync(f); } catch (e) { }
+          out = `${base}.mp4`;
+        }
+        this.log.warn(`nahrávka obnovená po páde: ${out}`);
+        found.push({ path: out, seconds: parts.reduce((a, p) => a + this.segments(p.keep).length, 0) * SEG, since: Number(meta.since) || 0 });
+        fs.rmSync(kd, { recursive: true, force: true });
+      } catch (e) { this.log.warn('obnova nahrávky zlyhala', kd, e.message); }
+      for (const p of parts) this.dirTracks.delete(p.keep);
+    }
+    return found;
   }
 
   async stopRecording(dir) {
     if (!this.recording) return null;
     const rec = this.recording;
     await sleep(400);
+    this.secureRec(true);
     // nahrávka môže mať viac častí (buffer sa medzitým reštartoval): každú poskladaj zvlášť a potom ich spoj
-    const parts = rec.parts.map(pt => this.segments(pt.dir).filter(s => s.idx >= pt.startIdx)).filter(x => x.length);
+    const withSegs = rec.parts.map(pt => ({ pt, segs: this.recSegments(pt) })).filter(x => x.segs.length);
+    const parts = withSegs.map(x => x.segs);
+    const secs = (Date.now() - rec.since) / 1000, got = parts.reduce((a, x) => a + x.length, 0) * SEG;
+    this.log.info(`nahrávka: ${Math.round(secs)} s, v segmentoch ${got} s (${withSegs.map(x => `${path.basename(x.pt.keep)}: ${x.segs.length}`).join(', ')})`);
+    if (got < secs - 30) this.log.warn(`nahrávka: chýba ${Math.round(secs - got)} s (reštarty bufferu alebo zmazané segmenty)`);
     this.recording = null;
     this.setState(this.state);
     fs.mkdirSync(dir, { recursive: true });
     const o = this.outName(dir, 'Nahrávka');
     if (parts.length <= 1) {
-      if (!parts.length) throw new Error('Nahrávka je prázdna');
+      if (!parts.length) { this.dropRec(rec); throw new Error('Nahrávka je prázdna'); }
       await this.mux(parts[0], o.path, o);
     } else {
       this.log.info(`nahrávka: ${parts.length} časti (buffer sa medzičasom reštartoval), spájam`);
@@ -742,10 +850,16 @@ class Engine extends EventEmitter {
         const f = o.path.replace(/\.mp4$/i, ` (časť ${i + 1}).mp4`);
         await this.mux(parts[i], f, o); files.push(f);
       }
-      const same = parts.every(pt => this.sameTracks(pt[0].dir, parts[0][0].dir));
+      // rovnaké stopy podľa toho, čo si časť pamätá (priečinok behu už môže byť preč)
+      const same = withSegs.every(x => x.pt.ids === withSegs[0].pt.ids);
       if (same && await this.joinParts(files, o.path)) { for (const f of files) try { fs.unlinkSync(f); } catch (e) { } }
-      else { this.log.warn('nahrávka: časti sa nedali spojiť, ostávajú ako samostatné súbory'); return { path: files[files.length - 1], parts: files, game: o.game, seconds: Math.round((Date.now() - rec.since) / 1000) }; }
+      else {
+        this.log.warn(`nahrávka: časti sa nedali spojiť (${same ? 'spájanie zlyhalo' : 'iné stopy'}), ostávajú ako samostatné súbory`);
+        this.dropRec(rec);
+        return { path: files[files.length - 1], parts: files, game: o.game, seconds: Math.round((Date.now() - rec.since) / 1000) };
+      }
     }
+    this.dropRec(rec);
     this.clean();
     return { path: o.path, game: o.game, seconds: Math.round((Date.now() - rec.since) / 1000) };
   }
