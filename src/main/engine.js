@@ -9,6 +9,13 @@ const path = require('path');
 const Games = require('../shared/games');
 const TS = require('./tsprobe');
 const STALL_MS = 8000; // bez nového segmentu (vzniká každé 2 s) = snímanie obrazu stojí
+const FIRST_SEG_MS = 10000; // dokedy musí po štarte vzniknúť prvý segment
+// ffmpeg prišiel o obraz (hra prepla rozlíšenie alebo režim, zamknutý PC, UAC, reset ovládača grafiky). Zvuk mu ide ďalej,
+// takže sám neskončí. Nie je to chyba enkodéra → záložné režimy by nepomohli, treba snímanie len rozbehnúť nanovo.
+const LOST_LIVE = /\[in#0\/lavfi[^\]]*\] Error (?:during demuxing|retrieving a packet)/;
+const LOST = /Desktop duplication access denied|AcquireNextFrame failed|887a0026|ACCESS_LOST|Output parameters changed|\[in#0\/lavfi[^\]]*\] Error (?:during demuxing|retrieving a packet)/i;
+const WAIT_MS = [300, 1500, 2000, 2000, 3000, 3000, 5000, 5000, 5000]; // čakanie na obrazovku, potom každých 10 s
+const BACKOFF_MS = [2000, 3000, 5000, 10000];                            // keď nejde žiadny režim: skúšame ďalej, len redšie
 const SEG = 2; // dĺžka segmentu v sekundách = aj interval kľúčových snímok
 
 // vysoká = cq 21: vizuálne takmer rovnaké ako 19, ale zhruba polovičný zápis na disk
@@ -50,8 +57,10 @@ function run(bin, args, opts = {}) {
     // náhľady a sondy na pozadí nesmú brať výkon hre
     if (opts.low) { try { require('os').setPriority(p.pid, require('os').constants.priority.PRIORITY_LOW); } catch (e) { } }
     p.stderr.on('data', d => { err = (err + d).slice(-4000); });
-    p.on('error', e => resolve({ code: -1, err: e.message }));
-    p.on('close', code => resolve({ code, err }));
+    // zaseknutá sonda (ovládač grafiky) nesmie zablokovať štart bufferu
+    const tm = opts.limit ? setTimeout(() => { try { p.kill(); } catch (e) { } resolve({ code: -3, err: 'časový limit' }); }, opts.limit) : null;
+    p.on('error', e => { clearTimeout(tm); resolve({ code: -1, err: e.message }); });
+    p.on('close', code => { clearTimeout(tm); resolve({ code, err }); });
     if (opts.feed) opts.feed(p);
   });
 }
@@ -74,7 +83,12 @@ class Engine extends EventEmitter {
     this.tracks = {};          // id -> { status, name, how, level }
     this.proc = null; this.helpers = [];
     this.dir = null; this.settings = null;
-    this.retry = 0; this.wanted = false; this.gen = 0;
+    this.fails = 0;            // koľko štartov po sebe zlyhalo (nie kvôli obrazovke)
+    this.broken = false;       // zlyhali všetky režimy; skúšame ďalej na pozadí, kým to nepôjde
+    this.proven = false;       // hlavný režim (GPU) už v tomto spustení fungoval → chyba nebude v ňom
+    this.upAfter = 60000;      // po akom čase sa zo záložného režimu vrátiť na hlavný
+    this.wanted = false; this.gen = 0;
+    this.pins = new Set();     // priečinky so segmentmi klipu, ktorý sa práve ukladá
     this.available = null;     // detegované enkodéry
   }
 
@@ -83,7 +97,7 @@ class Engine extends EventEmitter {
     const names = ['h264_nvenc', 'hevc_nvenc', 'av1_nvenc', 'h264_amf', 'hevc_amf', 'h264_qsv', 'hevc_qsv', 'libx264'];
     const out = {};
     for (const n of names) {
-      const r = await run(this.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=black:s=1280x720:r=30', '-frames:v', '3', '-c:v', n, '-f', 'null', '-']);
+      const r = await run(this.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=black:s=1280x720:r=30', '-frames:v', '3', '-c:v', n, '-f', 'null', '-'], { limit: 15000 });
       out[n] = r.code === 0;
     }
     this.available = out;
@@ -170,13 +184,13 @@ class Engine extends EventEmitter {
     if (s.hdrMode === 'off' || process.platform !== 'win32') return null;
     const mon = Number(s.monitor) || 0;
     try {
-      const d = await run(this.ffmpeg, ['-hide_banner', '-v', 'info', '-f', 'lavfi', '-i', `ddagrab=output_idx=${mon}:framerate=1:output_fmt=auto`, '-frames:v', '1', '-vf', 'hwdownload', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] });
+      const d = await run(this.ffmpeg, ['-hide_banner', '-v', 'info', '-f', 'lavfi', '-i', `ddagrab=output_idx=${mon}:framerate=1:output_fmt=auto`, '-frames:v', '1', '-vf', 'hwdownload', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'], limit: 8000 });
       const m = /Video: wrapped_avframe, ([a-z0-9]+)/.exec(d.err);
       const fmt = m ? m[1] : '?';
       if (!/f16|f32|x2bgr10|x2rgb10|rgba64|gbrp1[0-6]/.test(fmt)) { this.log.info('HDR: monitor ' + mon + ' je SDR (' + fmt + ')'); return null; }
       const white = HDR_WHITE[s.hdrBright] || HDR_WHITE.normal;
       const hdr = { white, peak: +(1000 / white).toFixed(2) };
-      const t = await run(this.ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', `ddagrab=output_idx=${mon}:framerate=10:output_fmt=10bit`, '-frames:v', '3', '-vf', this.hdrFilters(hdr, 1080, false).join(','), '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] });
+      const t = await run(this.ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', `ddagrab=output_idx=${mon}:framerate=10:output_fmt=10bit`, '-frames:v', '3', '-vf', this.hdrFilters(hdr, 1080, false).join(','), '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'], limit: 8000 });
       if (t.code !== 0) { this.log.warn('HDR: monitor je HDR (' + fmt + '), ale tonemap neprešiel skúškou, nahrávam bez neho: ' + String(t.err).trim().split('\n').slice(-2).join(' | ')); return null; }
       this.log.info(`HDR: monitor ${mon} je HDR (${fmt}), zapínam prevod na SDR (biela ${white} nit)`);
       this.hdrInfo = hdr;
@@ -212,31 +226,79 @@ class Engine extends EventEmitter {
   async start(settings) {
     this.settings = settings;
     this.wanted = true;
+    this.supervise();
     if (this.proc) return;
     if (this.starting) { this.pending = true; return; }
-    this.starting = true;
-    try { await this._start(settings); } finally {
-      this.starting = false;
-      // počas štartu prišiel stop + nový štart (zmena nastavení) → rozbehni nanovo
-      if (this.pending) { this.pending = false; if (this.wanted && !this.proc) this.start(this.settings); }
+    clearTimeout(this.startTimer); this.startTimer = null;
+    this.starting = true; this.startingAt = Date.now();
+    const tok = this.startTok = (this.startTok || 0) + 1;
+    let err = null;
+    try { await this._start(settings); } catch (e) { err = e; }
+    if (tok !== this.startTok) return; // tento štart strážca medzitým odpísal a beží nový
+    this.starting = false;
+    if (err && !this.proc) {
+      this.killHelpers();
+      this.log.warn('štart bufferu zlyhal: ' + err.message);
+      if (this.wanted) this.startFailed(err.message);
     }
+    // počas štartu prišiel stop + nový štart (zmena nastavení) → rozbehni nanovo
+    if (this.pending) { this.pending = false; if (this.wanted && !this.proc) this.start(this.settings); }
+  }
+  /* naplánuj ďalší štart (vždy len jeden naraz) */
+  startIn(ms) {
+    clearTimeout(this.startTimer);
+    this.startTimer = setTimeout(() => { this.startTimer = null; if (this.wanted && !this.proc) this.start(this.settings); }, ms);
+  }
+  /* poradie režimov: 0 = GPU → enkodér, 1 = cez systémovú pamäť, 2 = x264 na procesore.
+     Keď hlavný režim už raz fungoval, skúšame ho viackrát, nech hra nedostane záťaž na procesor pre prechodnú chybu. */
+  modes() { return this.proven ? [0, 0, 0, 1, 2] : [0, 1, 2]; }
+  /* štart nevyšiel: ďalší režim, a keď nejde žiadny, skúšaj donekonečna s dlhšími prestávkami. Nikdy sa nevzdávame. */
+  startFailed(msg) {
+    this.fails++;
+    const over = this.fails - this.modes().length;
+    if (over < 0) { this.startIn(500); return; }
+    const ms = BACKOFF_MS[Math.min(over, BACKOFF_MS.length - 1)];
+    this.error = msg || 'Nahrávanie sa nepodarilo spustiť';
+    if (!this.broken) this.log.error(`buffer sa nedarí spustiť v žiadnom režime, skúšam ďalej na pozadí: ${this.error}`);
+    this.broken = true;
+    this.startIn(ms);
+    this.setState('error');
+  }
+  /* poistka nad všetkým ostatným: buffer má bežať, ale nebeží a nič ho nejde spustiť → spusti ho. */
+  supervise() {
+    if (this.supervisor) return;
+    this.supervisor = setInterval(() => {
+      if (!this.wanted || this.proc) return;
+      if (this.starting) {
+        if (Date.now() - this.startingAt < (this.available ? 45000 : 150000)) return;
+        this.log.warn('štart bufferu sa zasekol, začínam nanovo');
+        this.startTok++; this.gen++; this.starting = false; this.pending = false; this.killHelpers();
+        this.startIn(500);
+      } else if (!this.startTimer) {
+        this.log.warn('buffer nebeží, hoci má, spúšťam ho');
+        this.startIn(0);
+      }
+      this.clean(); // staré behy sa upratujú aj počas dlhého výpadku
+    }, 3000);
+    if (this.supervisor.unref) this.supervisor.unref();
   }
 
   async _start(settings) {
     const gen = ++this.gen;
     // kým čakáme na odomknutie obrazovky, stav ostáva „čaká“ (nech UI každých pár sekúnd neblikne „Rozbieham…“)
-    this.setState(this.waiting ? 'waiting' : 'starting');
+    this.setState(this.waiting ? 'waiting' : this.broken ? 'error' : 'starting');
     if (!this.available) { try { await this.detectEncoders(); } catch (e) { this.log.warn('detekcia enkodérov', e.message); } }
     if (gen !== this.gen) return;
 
     const s = settings;
     // doterajší beh si odlož (ak v ňom niečo je), nový ide do nového priečinka
     if (this.dir && this.dir !== this._pastPushed) {
-      if (this.segments().length) this.past.push({ dir: this.dir, endedAt: Date.now(), trackOrder: this.trackOrder || [] });
+      if (this.segments().length) this.past.push({ dir: this.dir, endedAt: this.endedAt || Date.now(), trackOrder: this.trackOrder || [] });
       else try { fs.rmSync(this.dir, { recursive: true, force: true }); } catch (e) { }
       this._pastPushed = this.dir;
     }
     this.dir = path.join(this.tmpRoot, String(Date.now()));
+    this.endedAt = 0; this.liveSince = 0;
     fs.mkdirSync(this.dir, { recursive: true });
     const without = voiceExcluded(s);
     const tracks = (s.tracks || []).filter(t => t.on).map(t => t.id === 'system' && without ? { ...t, without, name: `${t.name} (bez ${voiceLabel(without)})` } : t);
@@ -246,7 +308,8 @@ class Engine extends EventEmitter {
     if (gen !== this.gen) return;
     // pokus 1: zero-copy (GPU → enkodér), pokus 2: cez systémovú pamäť, pokus 3: x264 na procesore
     const attempts = [[enc, true], [enc, false], [{ fam: 'x264', name: 'libx264' }, false]];
-    const [useEnc, zeroCopy] = attempts[Math.min(this.retry, attempts.length - 1)];
+    const modes = this.modes(), mode = modes[this.fails % modes.length];
+    const [useEnc, zeroCopy] = attempts[mode];
 
     // pomocníci so zvukom: každý si vytvorí rúru a čaká, kým sa ffmpeg pripojí
     const pipes = [];
@@ -296,7 +359,8 @@ class Engine extends EventEmitter {
       '-f', 'segment', '-segment_time', String(SEG), '-segment_time_delta', '0.05', '-segment_format', 'mpegts', '-reset_timestamps', '0',
       path.join(this.dir, 'seg%06d.ts'));
 
-    this.log.info('ffmpeg ' + args.join(' '));
+    // pri čakaní na obrazovku sa štart opakuje stále dokola, log by sa zaplnil rovnakým riadkom
+    if (!this.waiting && !this.broken) this.log.info('ffmpeg ' + args.join(' '));
     this.encoderUsed = useEnc.name + (zeroCopy && ENCODERS[useEnc.fam].zeroCopy ? ' (GPU)' : '');
     let errTail = '';
     const proc = spawn(this.ffmpeg, args, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
@@ -306,45 +370,61 @@ class Engine extends EventEmitter {
     this.dirTracks.set(this.dir, this.trackOrder);
     if (this.recording) this.addRecPart(this.dir, 0);
     const startedAt = Date.now();
-    proc.stderr.on('data', d => { errTail = (errTail + d).slice(-3000); });
+    let done = false, lost = false, noSeg = false, quitting = false, planned = false;
+    // ukonči beh: najprv slušne (dopíše posledný segment), potom natvrdo. Keď proces nezomrie ani tak (visí v ovládači
+    // grafiky), odpíš ho a buffer rozbehni nanovo bez neho.
+    const quit = () => {
+      if (quitting || done) return; quitting = true;
+      try { proc.stdin.write('q'); } catch (e) { }
+      setTimeout(() => { if (!done) try { proc.kill(); } catch (e) { } }, 700);
+      setTimeout(() => {
+        if (done) return;
+        this.log.warn('ffmpeg sa nedá ukončiť, nechávam ho tak a spúšťam nový');
+        if (process.platform === 'win32') { try { spawn('taskkill.exe', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => { }); } catch (e) { } }
+        finish(null);
+      }, 5000);
+    };
+    proc.stdin.on('error', () => { });
+    proc.stderr.on('data', d => {
+      errTail = (errTail + d).slice(-3000);
+      // stratu obrazu ffmpeg ohlási hneď: nečakáme 9 s na strážcu, reštart trvá len chvíľu
+      if (!lost && !done && LOST_LIVE.test(errTail)) { lost = true; quit(); }
+    });
     proc.on('error', e => { errTail += e.message; });
-    proc.on('close', code => {
-      this.proc = null;
+    proc.on('close', code => finish(code));
+    const finish = code => {
+      if (done) return; done = true;
+      if (this.proc === proc) this.proc = null;
+      this.endedAt = Date.now(); this.liveSince = 0;
       this.killHelpers();
-      clearInterval(this.cleaner); clearInterval(this.watch);
+      clearInterval(this.cleaner); clearInterval(this.watch); clearInterval(this.ready);
       if (!this.wanted) { this.setState('off'); return; }
-      const quick = Date.now() - startedAt < 8000;
-      // Obrazovku si zobral systém: zamknutý PC (Win+L), UAC okno, Ctrl+Alt+Del, prihlasovacia obrazovka po spánku.
-      // Za to nemôže enkodér, takže nemíňame záložné pokusy a nevzdávame to – skúšame znova, kým sa obrazovka nevráti.
-      if (/Desktop duplication access denied|AcquireNextFrame failed|887a0026|ACCESS_LOST/i.test(errTail)) {
-        this.retry = 0;
+      const secs = Math.round((Date.now() - startedAt) / 1000);
+      // Obrazovku si zobral systém alebo hra (zamknutý PC, UAC, Ctrl+Alt+Del, zmena rozlíšenia…): nemíňame záložné pokusy
+      if (LOST.test(errTail)) {
         const first = !this.waiting;
         if (first || Date.now() - (this.waitLogged || 0) > 300000) {
           this.waitLogged = Date.now();
-          this.log.warn(`obrazovka nedostupná (zamknutý PC / UAC?), čakám a skúšam znova: ${lastLine(errTail)}`);
+          const why = errTail.split(/\r?\n/).find(l => LOST.test(l)) || lastLine(errTail);
+          this.log.warn(`obrazovka nedostupná (zamknutý PC, UAC alebo zmena režimu hry) po ${secs} s, skúšam znova: ${why.trim()}`);
         }
+        this.fails = 0; this.broken = false;
         this.waiting = true; this.waitN = first ? 0 : (this.waitN || 0) + 1;
         this.error = 'Obrazovka je zamknutá alebo ju má systém (UAC, Ctrl+Alt+Del). Buffer sa rozbehne sám.';
+        this.startIn(this.waitN < WAIT_MS.length ? WAIT_MS[this.waitN] : 10000);
         this.setState('waiting');
-        clearTimeout(this.waitTimer);
-        this.waitTimer = setTimeout(() => { if (this.wanted && !this.proc) this.start(this.settings); }, [1500, 3000, 5000][this.waitN] || 10000);
         return;
       }
-      this.log.warn(`ffmpeg skončil (${code}) po ${Math.round((Date.now() - startedAt) / 1000)} s: ${errTail.slice(-600)}`);
-      if (quick) this.retry++; else this.retry = 0;
-      if (this.retry > 3) {
-        this.error = lastLine(errTail) || `ffmpeg skončil s kódom ${code}`;
-        this.setState('error');
-        this.wanted = false;
-        return;
-      }
-      setTimeout(() => { if (this.wanted && !this.proc) this.start(this.settings); }, quick ? 500 : 2000);
-    });
+      if (!this.broken) this.log.warn(`ffmpeg skončil (${code}) po ${secs} s: ${errTail.slice(-600)}`);
+      if (!planned && (noSeg || Date.now() - startedAt < 8000)) { this.startFailed(lastLine(errTail) || `ffmpeg skončil s kódom ${code}`); return; }
+      this.fails = 0;
+      this.startIn(500);
+      this.setState('starting');
+    };
 
     this.cleaner = setInterval(() => this.clean(), 2000);
-    // strážca: segment má vznikať každé 2 s. Keď sa snímanie obrazu zasekne (napr. hra prepne režim obrazovky
-    // alebo sa skryje pred nahrávaním), segmenty prestanú pribúdať a zvuk by sa lepil do jedného obrovského
-    // segmentu → klip by mal desiatky minút „prázdneho“ videa. Po 12 s bez nového segmentu ffmpeg reštartujeme.
+    // strážca: segment má vznikať každé 2 s. Keď sa snímanie obrazu zasekne potichu (bez chyby), segmenty prestanú pribúdať
+    // a zvuk by sa lepil do jedného obrovského segmentu → klip by mal desiatky minút „prázdneho“ videa → reštart.
     let lastIdx = -1, lastNew = Date.now(), lastTick = Date.now();
     this.watch = setInterval(() => {
       const now = Date.now(), jump = now - lastTick; lastTick = now;
@@ -354,27 +434,45 @@ class Engine extends EventEmitter {
       if (jump > 30000 && !this.recording) {
         this.log.warn(`PC bolo ${Math.round(jump / 1000)} s neaktívne (spánok?), reštartujem buffer`);
         lastNew = now;
-        try { proc.kill(); } catch (e) { }
+        quit();
         return;
       }
       if (this.state !== 'on') return;
       const sg = this.segments(), idx = sg.length ? sg[sg.length - 1].idx : -1;
-      if (idx !== lastIdx) { lastIdx = idx; lastNew = Date.now(); return; }
+      if (idx !== lastIdx) {
+        lastIdx = idx; lastNew = Date.now();
+        if (mode === 0 && idx >= 5) this.proven = true;
+        // beží záložný režim, hoci hlavný na tomto PC funguje → vráť sa naň (nie počas nahrávky ani ukladania klipu)
+        if (mode > 0 && this.proven && !this.recording && !this.pins.size && now - startedAt > this.upAfter) {
+          this.upAfter = Math.min(3600000, this.upAfter * 2);
+          this.log.info('vraciam sa zo záložného režimu na grafiku');
+          planned = true; quit();
+        }
+        return;
+      }
       if (Date.now() - lastNew > STALL_MS) {
         this.log.warn(`obraz sa zasekol (${Math.round((Date.now() - lastNew) / 1000)} s bez nového segmentu), reštartujem buffer`);
         this.emit('stall');
         lastNew = Date.now();
-        try { proc.kill(); } catch (e) { }
+        quit();
       }
     }, 3000);
-    // keď do 6 s nevznikne prvý segment, niečo je zle → ffmpeg zostrelíme a skúsime záložný režim
-    setTimeout(() => {
-      if (this.proc === proc && !this.segments().length) { this.log.warn('žiadne segmenty, skúšam iný režim'); try { proc.kill(); } catch (e) { } }
-      else if (this.proc === proc) {
+    // buffer beží, keď pribúdajú segmenty; keď do 10 s nevznikne ani prvý, skúsime to znova alebo inak
+    this.ready = setInterval(() => {
+      if (this.proc !== proc || quitting) return;
+      const n = this.segments().length, late = Date.now() - startedAt > FIRST_SEG_MS;
+      if (n >= 2 || (n && late)) {
+        clearInterval(this.ready);
         if (this.waiting) this.log.info('obrazovka je späť, buffer beží');
-        this.waiting = false; this.error = ''; this.setState('on');
+        else if (this.broken) this.log.info(`buffer sa obnovil (${this.encoderUsed})`);
+        this.fails %= modes.length; // ďalší výpadok začne zas rýchlymi pokusmi, nie najdlhšou prestávkou
+        this.waiting = false; this.broken = false; this.error = ''; this.setState('on');
+      } else if (late) {
+        clearInterval(this.ready); noSeg = true;
+        this.log.warn('žiadne segmenty, skúšam znova');
+        quit();
       }
-    }, 6000);
+    }, 500);
   }
 
   onHelper(t, m) {
@@ -408,14 +506,14 @@ class Engine extends EventEmitter {
 
   // PC sa odomkol / prebudil: keď čakáme na obrazovku, neskúšaj až o 10 s, ale hneď
   wake() {
-    if (!this.waiting || !this.wanted || this.proc || this.starting) return;
-    clearTimeout(this.waitTimer); this.waitN = 0;
-    setTimeout(() => { if (this.wanted && !this.proc) this.start(this.settings); }, 800);
+    if (!(this.waiting || this.broken) || !this.wanted || this.proc || this.starting) return;
+    this.waitN = 0;
+    this.startIn(800);
   }
 
   async stop() {
     this.wanted = false; this.gen++;
-    clearTimeout(this.waitTimer); this.waiting = false;
+    clearTimeout(this.startTimer); this.startTimer = null; this.waiting = false; this.broken = false;
     const p = this.proc;
     if (p) {
       try { p.stdin.write('q'); } catch (e) { }
@@ -430,7 +528,7 @@ class Engine extends EventEmitter {
     if (this.recording) { this.settings = settings; return false; } // počas nahrávania nemeníme za behu
     const was = this.wanted || this.proc;
     await this.stop();
-    this.retry = 0;
+    this.fails = 0;
     this.removeOld();
     if (was) await this.start(settings);
     return true;
@@ -485,7 +583,7 @@ class Engine extends EventEmitter {
     try {
       for (const d of fs.readdirSync(this.tmpRoot)) {
         const p = path.join(this.tmpRoot, d);
-        if (!keepDirs.has(p)) fs.rmSync(p, { recursive: true, force: true });
+        if (!keepDirs.has(p) && !this.pins.has(p)) fs.rmSync(p, { recursive: true, force: true });
       }
     } catch (e) { }
   }
@@ -547,8 +645,19 @@ class Engine extends EventEmitter {
     return [...map.values()].sort((a, b) => a.idx - b.idx);
   }
 
+  /* klip sa skladá pár sekúnd a buffer pritom beží ďalej a staré segmenty maže. Pri pomalom disku by zmizli skôr, než sa
+     prečítajú, a v klipe by bola diera → pevné odkazy ich podržia (bez miesta navyše), kým klip nie je hotový. */
+  pin(segs) {
+    const from = segs[0].dir, dir = path.join(this.tmpRoot, `pin-${Date.now()}-${path.basename(from)}`);
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { return { segs, free() { } }; }
+    this.pins.add(dir);
+    this.dirTracks.set(dir, this.dirTracks.get(from) || this.trackOrder || []);
+    const out = segs.map(sg => { try { fs.linkSync(path.join(sg.dir, sg.f), path.join(dir, sg.f)); return { ...sg, dir }; } catch (e) { return sg; } });
+    return { dir, segs: out, free: () => { this.pins.delete(dir); this.dirTracks.delete(dir); try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { } } };
+  }
+
   /* poskladaj segmenty do mp4: TS sa dá spojiť za sebou bajt po bajte, tak ich len pošleme ffmpegu do stdin */
-  async mux(segs, outPath, meta) {
+  async mux(segs, outPath, meta, part) {
     const s = this.settings;
     const sdir = (segs[0] && segs[0].dir) || this.dir;
     const order = this.dirTracks.get(sdir) || this.trackOrder || [];
@@ -568,33 +677,59 @@ class Engine extends EventEmitter {
     // mp4 si názov stopy drží v handler_name (to čítajú DaVinci, Premiere aj prehrávače)
     names.forEach((n, i) => args.push(`-metadata:s:a:${i}`, `title=${n}`, `-metadata:s:a:${i}`, `handler_name=${n}`));
     if (names.length) args.push('-disposition:a:0', 'default');
-    args.push('-metadata', `comment=LookAtThis${meta && meta.game ? ' · ' + meta.game : ''}`, '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', outPath);
+    args.push('-metadata', `comment=LookAtThis${meta && meta.game ? ' · ' + meta.game : ''}`, '-avoid_negative_ts', 'make_zero');
     const dir = this.dir;
-    const r = await run(this.ffmpeg, args, {
+    // hlavička súboru má byť na začiatku (rýchle otvorenie, web). „faststart“ kvôli tomu celý súbor po zápise ešte raz prečíta
+    // a prepíše, na pomalom disku to klip zdrží o mnoho sekúnd. Preto si pre ňu miesto vyhradíme vopred a zapisujeme raz.
+    // Odhad je s veľkou rezervou (32 B na snímku/paket); keby nestačil, ffmpeg skončí chybou a ide sa cez faststart.
+    const secs = segs.length * SEG + 20, fps = Math.max(60, Number(s && s.fps) || 60);
+    const moov = Math.round(secs * 32 * (fps + 48 * (order.length + 1)) + 65536);
+    let missing = 0;
+    const go = tail => run(this.ffmpeg, [...args, ...tail, outPath], {
       stdio: ['pipe', 'ignore', 'pipe'],
       feed: async p => {
         p.stdin.on('error', () => { });
         for (const sg of segs) {
           const file = path.join(sg.dir || dir, sg.f);
-          if (!fs.existsSync(file)) continue;
+          if (!fs.existsSync(file)) { missing++; continue; }
+          if (p.exitCode !== null) break;
           await new Promise(res => {
-            const rs = fs.createReadStream(file);
-            rs.on('end', res); rs.on('error', res);
+            const rs = fs.createReadStream(file, { highWaterMark: 1 << 20 });
+            const end = () => { p.removeListener('close', end); rs.destroy(); res(); };
+            rs.on('end', end); rs.on('error', end); p.once('close', end); // ffmpeg skončil skôr → nečakaj na rúru
             rs.pipe(p.stdin, { end: false });
           });
         }
         p.stdin.end();
       }
     });
+    let r = await go(part ? [] : ['-moov_size', String(moov)]);
+    if (r.code !== 0) {
+      this.log.warn('skladanie: ' + (lastLine(r.err) || 'kód ' + r.code) + ', skúšam znova');
+      missing = 0;
+      r = await go(['-movflags', '+faststart']);
+    }
+    if (missing) this.log.warn(`skladanie: ${missing} z ${segs.length} segmentov na disku chýbalo`);
+    if (r.code !== 0) { try { fs.unlinkSync(outPath); } catch (e) { } }
     if (r.code !== 0) throw new Error(lastLine(r.err) || 'Skladanie clipu zlyhalo');
     return outPath;
   }
 
   /* časti z rôznych behov bufferu → jeden súbor (concat bez prekódovania). Pri chybe vráti false (časti ostanú). */
   async joinParts(parts, outPath) {
+    // iné rozlíšenie alebo enkodér (hra prepla režim, záložné nahrávanie) by sa „spojilo“ do súboru s pokazeným obrazom
+    const inf = []; for (const f of parts) inf.push(await probe(this.ffmpeg, f));
+    const a = inf[0];
+    if (inf.some(b => b.width !== a.width || b.height !== a.height || b.vcodec !== a.vcodec || b.matrix !== a.matrix || b.audio !== a.audio || Math.abs(b.fps - a.fps) > 5)) {
+      this.log.warn('časti majú iný obraz, nespájam: ' + inf.map(b => `${b.vcodec} ${b.width}×${b.height} ${b.fps} fps`).join(' | '));
+      return false;
+    }
     const list = outPath.replace(/\.mp4$/i, '.parts.txt');
     fs.writeFileSync(list, parts.map(f => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'));
-    const r = await run(this.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0', '-c', 'copy', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', outPath]);
+    const moov = Math.round((inf.reduce((x, b) => x + b.duration, 0) + 20) * 32 * (Math.max(60, a.fps) + 48 * (a.audio + 1)) + 65536);
+    const go = tail => run(this.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0', '-c', 'copy', '-avoid_negative_ts', 'make_zero', ...tail, outPath]);
+    let r = await go(['-moov_size', String(moov)]);
+    if (r.code !== 0) r = await go(['-movflags', '+faststart']);
     try { fs.unlinkSync(list); } catch (e) { }
     if (r.code !== 0) { this.log.warn('spájanie častí zlyhalo: ' + lastLine(r.err)); try { fs.unlinkSync(outPath); } catch (e) { } return false; }
     return true;
@@ -717,66 +852,104 @@ class Engine extends EventEmitter {
     return 0;
   }
 
+  /* behy bufferu, z ktorých sa dá skladať klip, od najstaršieho; posledný môže ešte bežať */
+  runs() {
+    const list = this.past.map(p => ({ dir: p.dir, endedAt: p.endedAt }));
+    if (this.dir && this.dir !== this._pastPushed) list.push({ dir: this.dir, endedAt: this.proc ? 0 : this.endedAt || Date.now() });
+    return list.map(x => ({ ...x, startedAt: Number(path.basename(x.dir)) || 0, segs: this.segments(x.dir) })).filter(x => x.segs.length);
+  }
+  /* dá sa uložiť klip? Áno aj vtedy, keď sa buffer práve reštartuje: to pred reštartom je stále na disku */
+  canSave() {
+    if (this.proc && this.state === 'on') return true;
+    if (!this.wanted) return false;
+    const r = this.runs(), last = r[r.length - 1];
+    return !!last && (!last.endedAt || Date.now() - last.endedAt < 90000);
+  }
+
   async saveClip(dir, seconds) {
-    if (!this.proc || this.state !== 'on') throw new Error(this.state === 'starting' ? 'Buffer sa ešte rozbieha' : this.state === 'waiting' ? 'Buffer čaká na obrazovku (PC bol zamknutý)' : 'Buffer nebeží');
+    if (!this.canSave()) throw new Error(this.state === 'starting' ? 'Buffer sa ešte rozbieha' : this.state === 'waiting' ? 'Buffer čaká na obrazovku (PC bol zamknutý)' : 'Buffer nebeží');
     const t0 = Date.now();
-    // počkaj chvíľu, aby sa do segmentu dostali aj posledné snímky pred stlačením
-    await sleep(400);
-    const segs = this.segments();
-    const want = Math.min(seconds || this.settings.bufferSeconds || 60, this.settings.bufferSeconds || 60);
-    const n = Math.ceil(want / SEG) + 1;
-    const sel = this.selectSegments(segs, want, n);
-    const pick = sel.pick;
-    if (!pick.length) throw new Error('Buffer je zatiaľ prázdny');
-    if (sel.notes.length) this.log.warn(`clip: segmenty nenadväzujú (${sel.notes.join('; ')}), beriem len súvislý koniec: ${pick.length} z ${n}`);
     fs.mkdirSync(dir, { recursive: true });
     const o = this.outName(dir, 'Clip');
-    const t1 = Date.now();
-    await this.mux(pick, o.path, o);
-    const t2 = Date.now();
-    let secs = sel.seconds ? Math.round(sel.seconds) : pick.length * SEG;
-    // kontrola výsledného súboru: keď sa pri výbere našlo niečo čudné, alebo je súbor podozrivo veľký oproti segmentom
-    let outSize = 0, inSize = 0;
-    try { outSize = fs.statSync(o.path).size; } catch (e) { }
-    for (const sg of pick) { try { inSize += fs.statSync(path.join(sg.dir || this.dir, sg.f)).size; } catch (e) { } }
-    // kontrola výsledného súboru: dĺžka musí sedieť s bufferom (obraz bez zvuku, diera, spánok…), inak ho skrátime
-    try {
-      const info = await probe(this.ffmpeg, o.path);
-      if (info.duration > want + 3 * SEG + 4) {
-        this.log.warn(`klip mal ${Math.round(info.duration)} s namiesto ~${want} s, skracujem`);
-        const fixed = await this.fixLongClip(o.path, info.duration, want);
-        if (fixed) secs = Math.round(fixed); else this.log.error('clip: dĺžku sa nepodarilo opraviť, súbor ostáva tak, ako je');
-      } else if (info.duration) secs = Math.round(info.duration);
-    } catch (e) { this.log.warn('kontrola clipu: ' + e.message); }
-    // buffer sa medzitým reštartoval (zaseknutý obraz, zamknutý PC) a aktuálny beh je kratší ako clip →
-    // pridaj koniec predošlého behu pred to (inak by sa stratilo práve to, čo sa stalo pred zaseknutím)
-    const prev = this.past[this.past.length - 1];
-    if (prev && !sel.suspicious && secs < want - SEG && pick[0] && pick[0].idx <= 1 && this.liveSince - prev.endedAt < 60000 && this.sameTracks(prev.dir, this.dir)) {
-      const ps = this.segments(prev.dir), rest = want - secs;
-      const psel = this.selectSegments(ps, rest, Math.ceil(rest / SEG) + 1);
-      if (psel.pick.length) {
-        const a = o.path.replace(/\.mp4$/i, '.p1.mp4'), b = o.path.replace(/\.mp4$/i, '.p2.mp4');
-        try {
-          await this.mux(psel.pick, a, o);
-          fs.renameSync(o.path, b);
-          if (await this.joinParts([a, b], o.path)) {
-            secs = Math.round(secs + (psel.seconds || psel.pick.length * SEG));
-            this.log.info(`clip: pridaných ${Math.round(psel.seconds || 0)} s z predošlého behu bufferu (pred reštartom)`);
-          } else fs.renameSync(b, o.path);
-        } catch (e) { this.log.warn('clip: predošlý beh sa nepodarilo pridať: ' + e.message); if (!fs.existsSync(o.path) && fs.existsSync(b)) fs.renameSync(b, o.path); }
-        for (const f of [a, b]) try { fs.unlinkSync(f); } catch (e) { }
-      }
+    // disk s klipmi môže spať: zobuď ho hneď, kým sa čaká na posledné snímky (a do logu, ako dlho to trvalo)
+    let diskMs = 0;
+    const wake = (async () => { const h = await fs.promises.open(o.path, 'w'); try { await h.write('0'); await h.sync(); } finally { await h.close(); } })()
+      .then(() => { diskMs = Date.now() - t0; }, e => { this.log.warn('clip: disk s klipmi: ' + e.message); });
+    // počkaj chvíľu, aby sa do segmentu dostali aj posledné snímky pred stlačením
+    await sleep(400);
+    const want = Math.min(seconds || this.settings.bufferSeconds || 60, this.settings.bufferSeconds || 60);
+    // od najnovšieho behu dozadu: keď sa buffer medzitým reštartoval, chýbajúci začiatok je v predošlých behoch
+    const runs = this.runs(), parts = [], notes = [];
+    let rest = want;
+    for (let i = runs.length - 1; i >= 0 && rest > (parts.length ? SEG : 0); i--) {
+      const rn = runs[i], next = parts[0];
+      if (next && (next.startedAt - rn.endedAt > 60000 || !this.sameTracks(rn.dir, next.dir))) break;
+      const n = Math.ceil(rest / SEG) + 1, sel = this.selectSegments(rn.segs, rest, n);
+      notes.push(...sel.notes);
+      if (!sel.pick.length || (!sel.seconds && (next || i > 0))) continue; // beh sa ešte len rozbehol
+      const p = this.pin(sel.pick);
+      const secs = sel.seconds || sel.pick.length * SEG;
+      parts.unshift({ dir: rn.dir, startedAt: rn.startedAt, pin: p, secs });
+      rest -= secs;
+      if (sel.pick[0].idx > 1) break; // začiatok behu už v bufferi nie je, alebo je pred ním diera
     }
-    this.log.info(`clip: ${secs} s (${pick.length} segmentov, ${Math.round(outSize / 1e6)} MB), výber ${t1 - t0} ms, skladanie ${t2 - t1} ms, spolu ${Date.now() - t0} ms${sel.suspicious ? ', POZOR: ' + sel.notes.join('; ') : ''}`);
-    return { path: o.path, game: o.game, seconds: secs };
+    try {
+      if (!parts.length) throw new Error('Buffer je zatiaľ prázdny');
+      const count = parts.reduce((a, p) => a + p.pin.segs.length, 0);
+      if (notes.length) this.log.warn(`clip: segmenty nenadväzujú (${notes.join('; ')}), beriem ${count} súvislých`);
+      const t1 = Date.now();
+      await wake;
+      const t2 = Date.now();
+      if (parts.length === 1) await this.mux(parts[0].pin.segs, o.path, o);
+      else {
+        // časti sa skladajú v dočasnom priečinku, na disk s klipmi sa zapíše až hotový celok
+        const files = [];
+        const work = path.join(this.tmpRoot, 'pin-join-' + Date.now());
+        this.pins.add(work);
+        try {
+          fs.mkdirSync(work, { recursive: true });
+          for (let i = 0; i < parts.length; i++) {
+            const f = path.join(work, i + '.mp4');
+            // useknutý kúsok z rýchlych reštartov sa nemusí dať zložiť; kvôli nemu nesmie padnúť celý klip
+            try { await this.mux(parts[i].pin.segs, f, o, true); files.push(f); parts[i].file = f; } catch (e) { this.log.warn('clip: časť z predošlého behu vynechaná: ' + e.message); }
+          }
+          if (!files.length) throw new Error('Skladanie clipu zlyhalo');
+          const joined = await this.joinParts(files, o.path);
+          this.log.info(`clip: ${files.length} časti cez reštart bufferu (${parts.map(p => Math.round(p.secs) + ' s').join(' + ')})${joined ? '' : ', ostávajú zvlášť'}`);
+          if (!joined) {
+            // spojiť sa nedajú → nič nezahoď, ulož ich vedľa seba (najnovšia je hlavný klip)
+            for (let i = 0; i < files.length; i++) await fs.promises.copyFile(files[i], i === files.length - 1 ? o.path : o.path.replace(/\.mp4$/i, ` (časť ${i + 1}).mp4`));
+          }
+        } finally { this.pins.delete(work); try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) { } }
+      }
+      const t3 = Date.now();
+      let secs = Math.round(parts.reduce((a, p) => a + p.secs, 0)), outSize = 0;
+      // kontrola výsledného súboru: dĺžka musí sedieť s bufferom (obraz bez zvuku, diera, spánok…), inak ho skrátime
+      try {
+        const info = await probe(this.ffmpeg, o.path);
+        if (info.duration > want + 3 * SEG + 4) {
+          this.log.warn(`klip mal ${Math.round(info.duration)} s namiesto ~${want} s, skracujem`);
+          const fixed = await this.fixLongClip(o.path, info.duration, want);
+          if (fixed) secs = Math.round(fixed); else this.log.error('clip: dĺžku sa nepodarilo opraviť, súbor ostáva tak, ako je');
+        } else if (info.duration) secs = Math.round(info.duration);
+      } catch (e) { this.log.warn('kontrola clipu: ' + e.message); }
+      try { outSize = fs.statSync(o.path).size; } catch (e) { }
+      this.log.info(`clip: ${secs} s (${count} segmentov, ${Math.round(outSize / 1e6)} MB), výber ${t1 - t0} ms, disk ${diskMs} ms, skladanie ${t3 - t2} ms (${Math.round(outSize / 1e3 / Math.max(1, t3 - t2))} MB/s), spolu ${Date.now() - t0} ms${notes.length ? ', POZOR: ' + notes.join('; ') : ''}`);
+      return { path: o.path, game: o.game, seconds: secs };
+    } catch (e) {
+      await wake;
+      try { if (fs.statSync(o.path).size < 1000) fs.unlinkSync(o.path); } catch (x) { }
+      throw e;
+    } finally { for (const p of parts) p.pin.free(); }
   }
 
   async startRecording() {
     if (this.recording) return;
     if (!this.proc) {
+      const was = this.wanted;
       await this.start(this.settings);
-      for (let i = 0; i < 40 && this.state !== 'on'; i++) await sleep(250);
-      if (this.state !== 'on') throw new Error(this.error || 'Nahrávanie sa nepodarilo spustiť');
+      for (let i = 0; i < 60 && this.state !== 'on'; i++) await sleep(250);
+      if (this.state !== 'on') { const msg = this.error; if (!was) await this.stop(); throw new Error(msg || 'Nahrávanie sa nepodarilo spustiť'); }
     }
     const segs = this.segments(), since = Date.now();
     this.recording = { parts: [], since, keepDir: path.join(this.recRoot, String(since)) };
@@ -896,7 +1069,8 @@ async function probe(ffmpeg, file) {
   const cm = /Stream #0:\d+[^\n]*Video:[^\n]*?\b(?:yuv|nv|p0)[a-z0-9]*\(([^)]*)\)/.exec(r.err);
   const mt = cm ? /^(bt709|bt470bg|smpte170m)$/.exec(((cm[1].split(',').find(x => /bt\d|smpte|unknown\//.test(x)) || '').split('/')[0] || '').trim()) : null; // prvá z trojice matica/farby/gama
   const matrix = mt ? (mt[1] === 'bt709' ? 'bt709' : 'bt601') : null;
-  return { matrix, hdr, duration: m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : 0, audio, acodecs, titles, width: vm ? +vm[1] : 0, height: vm ? +vm[2] : 0, fps: fm ? Math.round(parseFloat(fm[1])) : 0 };
+  const cd = /Stream #0:\d+[^\n]*?Video: ([a-z0-9]+)/.exec(r.err);
+  return { vcodec: cd ? cd[1] : '', matrix, hdr, duration: m ? (+m[1]) * 3600 + (+m[2]) * 60 + parseFloat(m[3]) : 0, audio, acodecs, titles, width: vm ? +vm[1] : 0, height: vm ? +vm[2] : 0, fps: fm ? Math.round(parseFloat(fm[1])) : 0 };
 }
 /* čierne okraje v zázname (hra na inom pomere strán, napr. 16:9 na širokom monitore): vráti výrez 0–1 alebo null */
 async function detectBars(ffmpeg, file) {

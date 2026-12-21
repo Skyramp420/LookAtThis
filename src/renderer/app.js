@@ -85,8 +85,8 @@
     if (rec) { $('#recWhat').textContent = game ? `Nahrávam · ${game}` : 'Nahrávam obrazovku'; $('#recSub').textContent = `Zastavíš cez ${s.hotkeys.record}`; }
     else if (e.state === 'on') { $('#recWhat').textContent = game ? `Pripravený · ${game}` : 'Replay buffer beží'; $('#recSub').textContent = `${s.hotkeys.clip} uloží posledných ${dur(s.bufferSeconds)}`; }
     else if (e.state === 'starting') { $('#recWhat').textContent = 'Rozbieham buffer…'; $('#recSub').textContent = 'Hľadám enkodér a zvuk'; }
-    else if (e.state === 'waiting') { $('#recWhat').textContent = 'Čakám na obrazovku'; $('#recSub').textContent = 'PC je zamknutý alebo je otvorené systémové okno. Rozbehne sa sám.'; }
-    else if (e.state === 'error') { $('#recWhat').textContent = 'Buffer spadol'; $('#recSub').textContent = e.error || 'Pozri log v Nastaveniach'; }
+    else if (e.state === 'waiting') { $('#recWhat').textContent = 'Čakám na obrazovku'; $('#recSub').textContent = 'PC je zamknutý, je otvorené systémové okno alebo hra mení režim. Rozbehne sa sám.'; }
+    else if (e.state === 'error') { $('#recWhat').textContent = 'Buffer spadol'; $('#recSub').textContent = 'Skúšam ho rozbehnúť sám' + (e.error ? ' · ' + e.error : ''); }
     else { $('#recWhat').textContent = 'Buffer je vypnutý'; $('#recSub').textContent = 'Zapni ho vľavo dole'; }
     const missing = S.settings.tracks.some(t => t.on && e.tracks[t.id] && ['missing', 'error'].includes(e.tracks[t.id].status) && t.kind === 'device');
     $('#audioWarn').hidden = !missing;
