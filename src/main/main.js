@@ -756,7 +756,7 @@ async function saveClip(seconds) {
   savingSince = Date.now();
   send('event', { type: 'saving', on: true });
   try {
-    if ((engine.proc && engine.state === 'on') || (obsOn() && lastBlockedExe)) {
+    if (engine.canSave() || (obsOn() && lastBlockedExe)) {
       const buf = store.get().bufferSeconds || 60;
       showOverlay({ kind: 'saving', title: 'Ukladám clip', sub: 'posledných ' + lenLabel(Math.min(seconds || buf, buf)), ms: 60000 });
     }
@@ -999,7 +999,7 @@ async function runAction(type, p = {}) {
     case 'saveClip': saveClip(); return true;
     case 'toggleRecord': await toggleRecord(); return true;
     case 'setBuffer': { const before = { ...s }; const now = store.set({ bufferEnabled: !!p.on }); applySettings(before, now); pushState(); return true; }
-    case 'restartEngine': engine.retry = 0; engine.error = ''; await engine.restart(store.get()); if (!engine.wanted) engine.start(store.get()); return true;
+    case 'restartEngine': engine.fails = 0; engine.error = ''; await engine.restart(store.get()); if (!engine.wanted) engine.start(store.get()); return true;
     case 'closeRecorder': {
       const r = RECORDERS.find(x => x.id === p.id); if (!r || r.soft) return false;
       // bez /F: program dostane normálnu žiadosť o zatvorenie (napr. OBS sa môže opýtať, či naozaj)
@@ -1602,7 +1602,7 @@ function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Otvoriť LookAtThis', click: () => showWindow() },
     { type: 'separator' },
-    { label: `Uložiť clip (${s.hotkeys.clip})`, enabled: st.state === 'on', click: () => saveClip() },
+    { label: `Uložiť clip (${s.hotkeys.clip})`, enabled: engine.canSave(), click: () => saveClip() },
     { label: rec ? `Zastaviť nahrávanie (${s.hotkeys.record})` : `Nahrávať (${s.hotkeys.record})`, click: toggleRecord },
     { label: 'Replay buffer', type: 'checkbox', checked: s.bufferEnabled, click: m => runAction('setBuffer', { on: m.checked }) },
     { type: 'separator' },
@@ -1671,7 +1671,13 @@ app.whenReady().then(async () => {
   // po spánku sa hodiny obrazu a zvuku rozídu o celý čas spánku → buffer začni nanovo (inak v ňom ostane diera a nesúvislý zvuk)
   powerMonitor.on('resume', () => engine.afterResume());
   engine.on('stall', () => toast('warn', 'Obraz sa zasekol', 'Snímanie obrazovky na chvíľu prestalo (hra asi zmenila režim zobrazenia). Buffer beží ďalej, clip aj nahrávka si vezmú aj to, čo bolo pred tým.'));
-  engine.on('state', st => { if (st.state === 'error') { toast('error', 'Buffer spadol', st.error); notify('LookAtThis: buffer spadol', st.error); } });
+  // výpadok oznám raz, nie pri každom pokuse; keď sa buffer rozbehne, daj vedieť tiež
+  let bufDown = false;
+  engine.on('state', st => {
+    if (st.state === 'error' && !bufDown) { bufDown = true; toast('error', 'Buffer spadol', 'Skúšam ho rozbehnúť znova, kým sa to nepodarí. ' + st.error); notify('LookAtThis: buffer spadol', 'Skúšam ho rozbehnúť znova, dám vedieť, keď pôjde.'); }
+    else if (st.state === 'on' && bufDown) { bufDown = false; toast('ok', 'Buffer znova beží', 'Obnovil sa sám.'); notify('LookAtThis: buffer znova beží', 'Obnovil sa sám.'); }
+    else if (st.state === 'off') bufDown = false;
+  });
 
   if (!HIDDEN || !s.onboarded) createWindow(true);
   tray = new Tray(nativeImage.createFromPath(TRAY));
@@ -1736,7 +1742,7 @@ app.on('window-all-closed', e => { /* beží ďalej v lište */ });
 app.on('before-quit', async e => {
   quitting = true;
   try { if (obs) await obs.quit(); } catch (err) { }
-  if (engine && (engine.proc || engine.helpers.length)) {
+  if (engine && (engine.proc || engine.helpers.length || engine.recording)) {
     e.preventDefault();
     try { if (engine.recording) await engine.stopRecording(store.get().clipsDir); } catch (err) { }
     await engine.stop();

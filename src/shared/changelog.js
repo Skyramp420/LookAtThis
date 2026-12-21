@@ -1,6 +1,13 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.3', items: [
+      'Buffer sa už nikdy nevzdá: keď spadne alebo sa zasekne, appka ho skúša rozbehnúť dovtedy, kým nejde, a dá ti vedieť.',
+      'Keď hra prepne rozlíšenie alebo režim obrazovky, buffer sa vráti za pár sekúnd namiesto vyše desiatich.',
+      'Clip uložíš aj vtedy, keď sa buffer práve reštartuje, a poskladá sa aj cez viac reštartov za sebou.',
+      'Ukladanie clipov zapisuje na disk raz namiesto dvakrát, na pomalších diskoch je to citeľne rýchlejšie.',
+      'Pri pomalom disku už z clipu nemôžu vypadnúť kúsky, kým sa ukladá.'
+    ] },
     { v: '1.2.2', items: [
       'Dlhé nahrávky už neprídu o kusy: appka si segmenty nahrávky priebežne odkladá do vlastného priečinka (bez miesta navyše), takže prežijú, aj keď ich z dočasného priečinka Windowsu niečo zmaže.',
       'Keď sa počas nahrávky buffer reštartuje (napr. hra prepne režim obrazovky), časti sa spoja do jedného súboru aj vtedy, keď sa to predtým nedalo.',
