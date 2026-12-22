@@ -65,22 +65,52 @@ function defaults(videosDir) {
   };
 }
 
-function create(dir, videosDir) {
+/* prečítaj JSON; keď je poškodený (výpadok prúdu pri zápise), vezmi zálohu .bak a pokazený súbor odlož ako .bad.
+   Vráti { data, from: 'main' | 'bak' | 'none', lost } — lost = súbor existoval, ale nedá sa prečítať ani on, ani záloha */
+function readSafe(file) {
+  const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+  const read = f => { const x = JSON.parse(fs.readFileSync(f, 'utf8')); if (!isObj(x)) throw new Error('neplatný obsah'); return x; };
+  const had = fs.existsSync(file);
+  if (!had) return { data: null, from: 'none', lost: false };
+  try { return { data: read(file), from: 'main', lost: false }; } catch (e) { }
+  try { fs.copyFileSync(file, file + '.bad'); } catch (e) { }
+  try { return { data: read(file + '.bak'), from: 'bak', lost: false }; } catch (e) { }
+  return { data: null, from: 'none', lost: true };
+}
+const BAK_EVERY = 3600e3;
+
+function create(dir, videosDir, log = { info() { }, warn() { } }) {
   const file = path.join(dir, 'settings.json');
   const meta = path.join(dir, 'clips.json');
   let data = defaults(videosDir);
   let clipMeta = {};
-  try {
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const rs = readSafe(file), rm = readSafe(meta);
+  const bakAt = {};
+  for (const [f, r] of [[file, rs], [meta, rm]]) {
+    if (r.from === 'bak') log.warn(`${path.basename(f)} bol poškodený, obnovený zo zálohy`);
+    if (r.lost) log.warn(`${path.basename(f)} je poškodený a záloha nie je, začínam odznova`);
+    if (r.from === 'main') { try { fs.copyFileSync(f, f + '.bak'); bakAt[f] = Date.now(); } catch (e) { } }
+  }
+  if (rs.data) {
+    const saved = rs.data;
     data = { ...data, ...saved, hotkeys: { ...data.hotkeys, ...(saved.hotkeys || {}) } };
     // stopy: doplň chýbajúce, zachovaj uložené
-    const byId = Object.fromEntries((saved.tracks || []).map(t => [t.id, t]));
+    const byId = Object.fromEntries((Array.isArray(saved.tracks) ? saved.tracks : []).map(t => [t.id, t]));
     data.tracks = defaults(videosDir).tracks.map(t => ({ ...t, ...(byId[t.id] || {}) }));
-  } catch (e) { }
-  try { clipMeta = JSON.parse(fs.readFileSync(meta, 'utf8')); } catch (e) { }
+  }
+  if (rm.data) clipMeta = rm.data;
 
   let t = null, tm = null;
-  const write = (f, obj) => { try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(obj, null, 2)); fs.renameSync(f + '.tmp', f); } catch (e) { } };
+  /* zápis cez dočasný súbor, ktorý sa pred premenovaním naozaj dostane na disk (fsync); raz za hodinu sa predošlá verzia odloží ako záloha */
+  const write = (f, obj) => {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const fd = fs.openSync(f + '.tmp', 'w');
+      try { fs.writeFileSync(fd, JSON.stringify(obj, null, 2)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      if (Date.now() - (bakAt[f] || 0) > BAK_EVERY && fs.existsSync(f)) { try { JSON.parse(fs.readFileSync(f, 'utf8')); fs.copyFileSync(f, f + '.bak'); bakAt[f] = Date.now(); } catch (e) { } }
+      fs.renameSync(f + '.tmp', f);
+    } catch (e) { log.warn(`${path.basename(f)} sa neuložil: ${e.message}`); }
+  };
   return {
     get: () => data,
     set(patch) { data = { ...data, ...patch }; clearTimeout(t); t = setTimeout(() => write(file, data), 150); return data; },
@@ -88,6 +118,7 @@ function create(dir, videosDir) {
     meta: () => clipMeta,
     setMeta(p, m) { if (m == null) delete clipMeta[p]; else clipMeta[p] = { ...(clipMeta[p] || {}), ...m }; clearTimeout(tm); tm = setTimeout(() => write(meta, clipMeta), 300); },
     defaults: () => defaults(videosDir),
+    metaLost: rm.lost, metaRestored: rm.from === 'bak',
     DEFAULT_EXCLUDE
   };
 }

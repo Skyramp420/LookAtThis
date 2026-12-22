@@ -8,6 +8,8 @@ const path = require('path');
 
 const Games = require('../shared/games');
 const TS = require('./tsprobe');
+const Mix = require('../shared/mix');
+const Partial = require('./partial');
 const STALL_MS = 8000; // bez nového segmentu (vzniká každé 2 s) = snímanie obrazu stojí
 const FIRST_SEG_MS = 10000; // dokedy musí po štarte vzniknúť prvý segment
 // ffmpeg prišiel o obraz (hra prepla rozlíšenie alebo režim, zamknutý PC, UAC, reset ovládača grafiky). Zvuk mu ide ďalej,
@@ -56,7 +58,8 @@ function run(bin, args, opts = {}) {
     const p = spawn(bin, args, { windowsHide: true, ...opts });
     // náhľady a sondy na pozadí nesmú brať výkon hre
     if (opts.low) { try { require('os').setPriority(p.pid, require('os').constants.priority.PRIORITY_LOW); } catch (e) { } }
-    p.stderr.on('data', d => { err = (err + d).slice(-4000); });
+    const keep = opts.keep || 4000;
+    p.stderr.on('data', d => { err = (err + d).slice(-keep); });
     // zaseknutá sonda (ovládač grafiky) nesmie zablokovať štart bufferu
     const tm = opts.limit ? setTimeout(() => { try { p.kill(); } catch (e) { } resolve({ code: -3, err: 'časový limit' }); }, opts.limit) : null;
     p.on('error', e => { clearTimeout(tm); resolve({ code: -1, err: e.message }); });
@@ -485,6 +488,8 @@ class Engine extends EventEmitter {
     if (m.ev === 'fallback') { this.log.warn(`stopa ${t.id}: Windows nevie zachytiť zvuk bez ${m.name}, beriem celý výstup zariadenia`); return; }
     if (m.ev === 'bound') {
       tr.status = 'bound'; tr.name = m.name; tr.how = m.how;
+      // hra spustená až počas nahrávky: zapíš ju, nech ju má aj nahrávka obnovená po páde
+      if (t.id === 'game' && this.recording && !this.recording.game) { this.recording.game = this.gameName(); this.writeRecMeta(); }
       this.emit('track', { id: t.id, ...tr, deviceId: m.id });
     } else if (m.ev === 'missing' || m.ev === 'lost') {
       if (tr.status !== 'missing') { tr.status = 'missing'; tr.name = m.name || tr.name; this.emit('track', { id: t.id, ...tr }); }
@@ -525,7 +530,8 @@ class Engine extends EventEmitter {
   }
 
   async restart(settings) {
-    if (this.recording) { this.settings = settings; return false; } // počas nahrávania nemeníme za behu
+    if (this.recording || this.stopping) { this.settings = settings; this.restartAfter = true; return false; } // počas nahrávania nemeníme za behu, prejaví sa hneď po ňom
+    this.restartAfter = false;
     const was = this.wanted || this.proc;
     await this.stop();
     this.fails = 0;
@@ -538,7 +544,7 @@ class Engine extends EventEmitter {
 
   status() {
     return {
-      state: this.state, error: this.error, encoder: this.encoderUsed,
+      state: this.state, error: this.error, encoder: this.encoderUsed, canSave: this.canSave(),
       recording: this.recording ? { since: this.recording.since } : null,
       tracks: this.tracks, buffered: this.bufferedSeconds(), effective: this.effective || null, hdr: !!this.hdrInfo
     };
@@ -633,6 +639,7 @@ class Engine extends EventEmitter {
         }
         // diera v poradí = niečo segmenty zmazalo skôr, než sme ich stihli odložiť (nemalo by sa stať)
         if (sg.idx > pt.lastIdx + 1 && pt.lastIdx >= pt.startIdx - 1 && pt.done.size) this.log.warn(`nahrávka: v časti ${path.basename(pt.keep)} chýbajú segmenty ${pt.lastIdx + 1}–${sg.idx - 1} (niekto ich zmazal z ${pt.dir})`);
+        try { r.bytes = (r.bytes || 0) + fs.statSync(dst).size; } catch (e) { } // koľko miesta bude treba na uloženie
         pt.done.add(sg.idx); if (sg.idx > pt.lastIdx) pt.lastIdx = sg.idx;
       }
     }
@@ -656,23 +663,26 @@ class Engine extends EventEmitter {
     return { dir, segs: out, free: () => { this.pins.delete(dir); this.dirTracks.delete(dir); try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { } } };
   }
 
+  /* ktoré stopy idú do prvej stopy „Mix“ (id), [] = mix netreba */
+  mixOf(order) {
+    const sys = order.find(t => t.id === 'system');
+    return Mix.mixIds(order.map(t => t.id), !!(sys && sys.without));
+  }
+
   /* poskladaj segmenty do mp4: TS sa dá spojiť za sebou bajt po bajte, tak ich len pošleme ffmpegu do stdin */
   async mux(segs, outPath, meta, part) {
     const s = this.settings;
     const sdir = (segs[0] && segs[0].dir) || this.dir;
     const order = this.dirTracks.get(sdir) || this.trackOrder || [];
     const names = order.map(t => t.name);
-    const sysI = order.findIndex(t => t.id === 'system');
-    const micI = order.findIndex(t => t.id === 'mic');
-    const mix = s.mixTrack && sysI >= 0 && micI >= 0;
-    // Systém je bez hlasového chatu → do mixu ho treba pridať zvlášť (inak by v prvej stope chýbal)
-    const voiceI = sysI >= 0 && order[sysI].without ? order.findIndex(t => t.id === 'discord') : -1;
+    // Systém bez hlasového chatu → do mixu ide chat zvlášť; mix sa robí aj bez mikrofónu alebo bez Systému
+    const mix = s.mixTrack ? this.mixOf(order) : [];
     const args = ['-hide_banner', '-loglevel', 'error', '-y', '-probesize', '50M', '-analyzeduration', '10M', '-f', 'mpegts', '-i', 'pipe:0'];
-    if (mix) {
-      const ins = [sysI, ...(voiceI >= 0 ? [voiceI] : []), micI];
+    if (mix.length) {
+      const ins = mix.map(id => order.findIndex(t => t.id === id));
       args.push('-filter_complex', `${ins.map(i => `[0:a:${i}]`).join('')}amix=inputs=${ins.length}:duration=longest:normalize=0[mix]`,
         '-map', '0:v', '-map', '[mix]', '-map', '0:a?', '-c', 'copy', '-c:a:0', 'aac', '-b:a:0', '192k');
-      names.unshift(voiceI >= 0 ? 'Mix (všetko)' : 'Mix (systém + mikrofón)');
+      names.unshift(Mix.mixTitle(mix));
     } else args.push('-map', '0', '-c', 'copy');
     // mp4 si názov stopy drží v handler_name (to čítajú DaVinci, Premiere aj prehrávače)
     names.forEach((n, i) => args.push(`-metadata:s:a:${i}`, `title=${n}`, `-metadata:s:a:${i}`, `handler_name=${n}`));
@@ -711,7 +721,7 @@ class Engine extends EventEmitter {
     }
     if (missing) this.log.warn(`skladanie: ${missing} z ${segs.length} segmentov na disku chýbalo`);
     if (r.code !== 0) { try { fs.unlinkSync(outPath); } catch (e) { } }
-    if (r.code !== 0) throw new Error(lastLine(r.err) || 'Skladanie clipu zlyhalo');
+    if (r.code !== 0) throw new Error(lastLine(r.err) || 'Skladanie klipu zlyhalo');
     return outPath;
   }
 
@@ -732,6 +742,13 @@ class Engine extends EventEmitter {
     if (r.code !== 0) r = await go(['-movflags', '+faststart']);
     try { fs.unlinkSync(list); } catch (e) { }
     if (r.code !== 0) { this.log.warn('spájanie častí zlyhalo: ' + lastLine(r.err)); try { fs.unlinkSync(outPath); } catch (e) { } return false; }
+    return true;
+  }
+  /* spoj časti do o.path (cez rozpracovaný súbor); o.path je potom skutočná cesta */
+  async joinTo(files, o) {
+    const part = Partial.partOf(o.path);
+    if (!await this.joinParts(files, part)) return false;
+    o.path = await Partial.finish(part, o.path);
     return true;
   }
   /* rovnaké stopy v oboch behoch = časti sa dajú spojiť */
@@ -770,13 +787,17 @@ class Engine extends EventEmitter {
     } finally { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } }
   }
 
+  /* pekný názov hry, ktorú práve chytá stopa Hra */
+  gameName() {
+    const g = this.tracks.game;
+    return g && g.status === 'bound' ? safeName(Games.pretty(g.name, (this.settings && this.settings.gameNames) || {}, this.detectedMap)) : '';
+  }
   outName(dir, prefix) {
     // pekný názov hry do súboru: „VALORANT 2026-…“ namiesto „VALORANT-Win64-Shipping 2026-…“
-    const custom = (this.settings && this.settings.gameNames) || {};
-    const game = this.tracks.game && this.tracks.game.status === 'bound' ? safeName(Games.pretty(this.tracks.game.name, custom, this.detectedMap)) : '';
+    const game = this.gameName();
     const base = `${game || prefix} ${stamp()}`;
     let p = path.join(dir, base + '.mp4'), k = 2;
-    while (fs.existsSync(p)) p = path.join(dir, `${base} (${k++}).mp4`);
+    while (fs.existsSync(p) || fs.existsSync(Partial.partOf(p))) p = path.join(dir, `${base} (${k++}).mp4`);
     return { path: p, game };
   }
 
@@ -871,9 +892,10 @@ class Engine extends EventEmitter {
     const t0 = Date.now();
     fs.mkdirSync(dir, { recursive: true });
     const o = this.outName(dir, 'Clip');
+    const part = Partial.partOf(o.path); // na konečné meno sa premenuje až hotový a skontrolovaný klip
     // disk s klipmi môže spať: zobuď ho hneď, kým sa čaká na posledné snímky (a do logu, ako dlho to trvalo)
     let diskMs = 0;
-    const wake = (async () => { const h = await fs.promises.open(o.path, 'w'); try { await h.write('0'); await h.sync(); } finally { await h.close(); } })()
+    const wake = (async () => { const h = await fs.promises.open(part, 'w'); try { await h.write('0'); await h.sync(); } finally { await h.close(); } })()
       .then(() => { diskMs = Date.now() - t0; }, e => { this.log.warn('clip: disk s klipmi: ' + e.message); });
     // počkaj chvíľu, aby sa do segmentu dostali aj posledné snímky pred stlačením
     await sleep(400);
@@ -900,7 +922,7 @@ class Engine extends EventEmitter {
       const t1 = Date.now();
       await wake;
       const t2 = Date.now();
-      if (parts.length === 1) await this.mux(parts[0].pin.segs, o.path, o);
+      if (parts.length === 1) await this.mux(parts[0].pin.segs, part, o);
       else {
         // časti sa skladajú v dočasnom priečinku, na disk s klipmi sa zapíše až hotový celok
         const files = [];
@@ -913,12 +935,13 @@ class Engine extends EventEmitter {
             // useknutý kúsok z rýchlych reštartov sa nemusí dať zložiť; kvôli nemu nesmie padnúť celý klip
             try { await this.mux(parts[i].pin.segs, f, o, true); files.push(f); parts[i].file = f; } catch (e) { this.log.warn('clip: časť z predošlého behu vynechaná: ' + e.message); }
           }
-          if (!files.length) throw new Error('Skladanie clipu zlyhalo');
-          const joined = await this.joinParts(files, o.path);
+          if (!files.length) throw new Error('Skladanie klipu zlyhalo');
+          const joined = await this.joinParts(files, part);
           this.log.info(`clip: ${files.length} časti cez reštart bufferu (${parts.map(p => Math.round(p.secs) + ' s').join(' + ')})${joined ? '' : ', ostávajú zvlášť'}`);
           if (!joined) {
             // spojiť sa nedajú → nič nezahoď, ulož ich vedľa seba (najnovšia je hlavný klip)
-            for (let i = 0; i < files.length; i++) await fs.promises.copyFile(files[i], i === files.length - 1 ? o.path : o.path.replace(/\.mp4$/i, ` (časť ${i + 1}).mp4`));
+            for (let i = 0; i < files.length; i++) i === files.length - 1 ? await fs.promises.copyFile(files[i], part)
+              : await Partial.writeVia(o.path.replace(/\.mp4$/i, ` (časť ${i + 1}).mp4`), p => fs.promises.copyFile(files[i], p));
           }
         } finally { this.pins.delete(work); try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) { } }
       }
@@ -926,24 +949,30 @@ class Engine extends EventEmitter {
       let secs = Math.round(parts.reduce((a, p) => a + p.secs, 0)), outSize = 0;
       // kontrola výsledného súboru: dĺžka musí sedieť s bufferom (obraz bez zvuku, diera, spánok…), inak ho skrátime
       try {
-        const info = await probe(this.ffmpeg, o.path);
+        const info = await probe(this.ffmpeg, part);
         if (info.duration > want + 3 * SEG + 4) {
           this.log.warn(`klip mal ${Math.round(info.duration)} s namiesto ~${want} s, skracujem`);
-          const fixed = await this.fixLongClip(o.path, info.duration, want);
+          const fixed = await this.fixLongClip(part, info.duration, want);
           if (fixed) secs = Math.round(fixed); else this.log.error('clip: dĺžku sa nepodarilo opraviť, súbor ostáva tak, ako je');
         } else if (info.duration) secs = Math.round(info.duration);
-      } catch (e) { this.log.warn('kontrola clipu: ' + e.message); }
+      } catch (e) { this.log.warn('kontrola klipu: ' + e.message); }
+      o.path = await Partial.finish(part, o.path);
       try { outSize = fs.statSync(o.path).size; } catch (e) { }
       this.log.info(`clip: ${secs} s (${count} segmentov, ${Math.round(outSize / 1e6)} MB), výber ${t1 - t0} ms, disk ${diskMs} ms, skladanie ${t3 - t2} ms (${Math.round(outSize / 1e3 / Math.max(1, t3 - t2))} MB/s), spolu ${Date.now() - t0} ms${notes.length ? ', POZOR: ' + notes.join('; ') : ''}`);
       return { path: o.path, game: o.game, seconds: secs };
     } catch (e) {
       await wake;
-      try { if (fs.statSync(o.path).size < 1000) fs.unlinkSync(o.path); } catch (x) { }
+      try { fs.unlinkSync(part); } catch (x) { }
       throw e;
     } finally { for (const p of parts) p.pin.free(); }
   }
 
-  async startRecording() {
+  startRecording() {
+    if (this.recStarting) return this.recStarting;
+    this.recStarting = this._startRecording().finally(() => { this.recStarting = null; });
+    return this.recStarting;
+  }
+  async _startRecording() {
     if (this.recording) return;
     if (!this.proc) {
       const was = this.wanted;
@@ -952,7 +981,7 @@ class Engine extends EventEmitter {
       if (this.state !== 'on') { const msg = this.error; if (!was) await this.stop(); throw new Error(msg || 'Nahrávanie sa nepodarilo spustiť'); }
     }
     const segs = this.segments(), since = Date.now();
-    this.recording = { parts: [], since, keepDir: path.join(this.recRoot, String(since)) };
+    this.recording = { parts: [], since, keepDir: path.join(this.recRoot, String(since)), game: this.gameName() };
     try { fs.mkdirSync(this.recording.keepDir, { recursive: true }); } catch (e) { this.log.warn('nahrávka: bezpečný priečinok', e.message); }
     this.addRecPart(this.dir, segs.length ? segs[segs.length - 1].idx : 0);
     this.setState(this.state);
@@ -981,16 +1010,15 @@ class Engine extends EventEmitter {
         for (let i = 0; i < parts.length; i++) {
           this.dirTracks.set(parts[i].keep, parts[i].tracks);
           const f = parts.length > 1 ? `${base} (časť ${i + 1}).mp4` : `${base}.mp4`;
-          await this.mux(this.segments(parts[i].keep), f, { game: meta.game || '' });
-          files.push(f);
+          files.push(await Partial.writeVia(f, p => this.mux(this.segments(parts[i].keep), p, { game: meta.game || '' })));
         }
-        let out = files[0];
-        if (files.length > 1 && parts.every(p => p.tracks.map(t => t.id).join('|') === parts[0].tracks.map(t => t.id).join('|')) && await this.joinParts(files, `${base}.mp4`)) {
+        let out = files[0]; const whole = { path: `${base}.mp4` };
+        if (files.length > 1 && parts.every(p => p.tracks.map(t => t.id).join('|') === parts[0].tracks.map(t => t.id).join('|')) && await this.joinTo(files, whole)) {
           for (const f of files) try { fs.unlinkSync(f); } catch (e) { }
-          out = `${base}.mp4`;
+          out = whole.path;
         }
         this.log.warn(`nahrávka obnovená po páde: ${out}`);
-        found.push({ path: out, seconds: parts.reduce((a, p) => a + this.segments(p.keep).length, 0) * SEG, since: Number(meta.since) || 0 });
+        found.push({ path: out, seconds: parts.reduce((a, p) => a + this.segments(p.keep).length, 0) * SEG, since: Number(meta.since) || 0, game: meta.game || '' });
         fs.rmSync(kd, { recursive: true, force: true });
       } catch (e) { this.log.warn('obnova nahrávky zlyhala', kd, e.message); }
       for (const p of parts) this.dirTracks.delete(p.keep);
@@ -998,8 +1026,21 @@ class Engine extends EventEmitter {
     return found;
   }
 
-  async stopRecording(dir) {
-    if (!this.recording) return null;
+  /* zastav a ulož nahrávku. Druhé volanie počas ukladania (dvojklik, ukončenie appky) počká na to prvé a nič neuloží dvakrát. */
+  stopRecording(dir) {
+    if (this.stopping) return this.stopping;
+    if (!this.recording) return Promise.resolve(null);
+    this.stopping = this._stopRecording(dir).finally(() => {
+      this.stopping = null;
+      // nastavenia zmenené počas nahrávania: teraz ich už môžeme použiť
+      if (this.restartAfter) {
+        this.restartAfter = false;
+        if (this.wanted && !this.closing && this.settings && this.settings.bufferEnabled !== false) { this.log.info('používam nastavenia zmenené počas nahrávania'); this.restart(this.settings).catch(e => this.log.warn('reštart po nahrávke: ' + e.message)); }
+      }
+    });
+    return this.stopping;
+  }
+  async _stopRecording(dir) {
     const rec = this.recording;
     await sleep(400);
     this.secureRec(true);
@@ -1015,17 +1056,16 @@ class Engine extends EventEmitter {
     const o = this.outName(dir, 'Nahrávka');
     if (parts.length <= 1) {
       if (!parts.length) { this.dropRec(rec); throw new Error('Nahrávka je prázdna'); }
-      await this.mux(parts[0], o.path, o);
+      o.path = await Partial.writeVia(o.path, p => this.mux(parts[0], p, o));
     } else {
       this.log.info(`nahrávka: ${parts.length} časti (buffer sa medzičasom reštartoval), spájam`);
       const files = [];
       for (let i = 0; i < parts.length; i++) {
-        const f = o.path.replace(/\.mp4$/i, ` (časť ${i + 1}).mp4`);
-        await this.mux(parts[i], f, o); files.push(f);
+        files.push(await Partial.writeVia(o.path.replace(/\.mp4$/i, ` (časť ${i + 1}).mp4`), p => this.mux(parts[i], p, o)));
       }
       // rovnaké stopy podľa toho, čo si časť pamätá (priečinok behu už môže byť preč)
       const same = withSegs.every(x => x.pt.ids === withSegs[0].pt.ids);
-      if (same && await this.joinParts(files, o.path)) { for (const f of files) try { fs.unlinkSync(f); } catch (e) { } }
+      if (same && await this.joinTo(files, o)) { for (const f of files) try { fs.unlinkSync(f); } catch (e) { } }
       else {
         this.log.warn(`nahrávka: časti sa nedali spojiť (${same ? 'spájanie zlyhalo' : 'iné stopy'}), ostávajú ako samostatné súbory`);
         this.dropRec(rec);
@@ -1046,14 +1086,15 @@ function lastLine(s) {
 /* ---------- jednorazové veci pre knižnicu ---------- */
 async function thumbnail(ffmpeg, file, out) {
   const r = await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-threads', '1', '-ss', '1', '-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', out], { low: true });
-  if (r.code !== 0) {
-    const r2 = await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-threads', '1', '-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', out], { low: true });
-    return r2.code === 0;
-  }
-  return true;
+  // pri videu kratšom ako 1 s skončí ffmpeg bez chyby, ale obrázok nevyrobí → pozeráme sa na súbor, nie na kód
+  const made = () => { try { return fs.statSync(out).size > 0; } catch (e) { return false; } };
+  if (r.code === 0 && made()) return true;
+  const r2 = await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-threads', '1', '-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', out], { low: true });
+  return r2.code === 0 && made();
 }
 async function probe(ffmpeg, file) {
-  const r = await run(ffmpeg, ['-hide_banner', '-i', file]);
+  // výpis o súbore môže byť dlhý (film s desiatkami titulkov); dôležité veci sú na jeho začiatku, tak ho neskracujeme
+  const r = await run(ffmpeg, ['-hide_banner', '-i', file], { keep: 1e6 });
   const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(r.err);
   const audio = (r.err.match(/Stream #0:\d+(?:\[[^\]]*\])?(?:\([^)]*\))?: Audio/g) || []).length;
   const acodecs = [...r.err.matchAll(/Stream #0:\d+[^\n]*?: Audio: ([a-z0-9_]+)/g)].map(x => x[1]);
@@ -1371,7 +1412,9 @@ async function toSdr(ffmpeg, job, enc, onProgress) {
   const tags = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'];
   const attempt = (v, a) => new Promise(resolve => {
     let err = '', buf = '';
+    if (job.ctl && job.ctl.cancelled) return resolve({ code: -2, err: 'Zrušené' });
     const p = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', '-progress', 'pipe:1', '-nostats', '-i', job.file, '-map', '0:v:0', '-map', '0:a?', '-vf', vf, ...v, ...tags, ...a, '-movflags', '+faststart', job.out], { windowsHide: true });
+    if (job.ctl) job.ctl.track(p);
     p.stdout.on('data', d => {
       buf += d;
       const m = buf.match(/out_time_us=(\d+)/g);

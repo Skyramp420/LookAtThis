@@ -54,7 +54,7 @@ window.Setup = (function () {
       const st = s();
       return `<h2>Skratky</h2><p class="su-muted">Fungujú aj v hre na celú obrazovku. Klikni na skratku a stlač novú kombináciu.</p>
         <div class="su-cards">
-          <div class="su-card"><b>Uložiť clip</b><span>posledných ${dur(st.bufferSeconds)} z buffra</span><button class="hk" data-hk="clip">${esc(st.hotkeys.clip || 'Nastaviť')}</button></div>
+          <div class="su-card"><b>Uložiť klip</b><span>posledných ${dur(st.bufferSeconds)} z buffra</span><button class="hk" data-hk="clip">${esc(st.hotkeys.clip || 'Nastaviť')}</button></div>
           <div class="su-card"><b>Nahrávanie</b><span>spustí a zastaví dlhé nahrávanie</span><button class="hk" data-hk="record">${esc(st.hotkeys.record || 'Nastaviť')}</button></div>
           <div class="su-card"><b>Značka</b><span>označí moment, v editore naň skočíš klávesou M</span><button class="hk" data-hk="mark">${esc(st.hotkeys.mark || 'Nastaviť')}</button></div>
         </div>

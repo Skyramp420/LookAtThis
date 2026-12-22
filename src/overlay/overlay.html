@@ -132,7 +132,7 @@
         <path class="spark" d="M52 2v14M45 9h14M47 4l10 10M57 4L47 14" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
       </svg>
     </div>
-    <div class="tx"><b id="t">Clip uložený</b><span id="s"></span></div>
+    <div class="tx"><b id="t">Klip uložený</b><span id="s"></span></div>
     <i class="bar"></i>
   </div>
   <div id="badge"><i></i><span id="bn"></span><small id="bs">sa nenahráva</small></div>
@@ -154,7 +154,7 @@
     if (d.kind === 'clip' || d.kind === 'recStop') card.classList.add('snap');
     if (d.kind === 'rec') card.classList.add('rec');
     if (d.kind === 'error') card.classList.add('err');
-    document.getElementById('t').textContent = d.title || 'Clip uložený';
+    document.getElementById('t').textContent = d.title || 'Klip uložený';
     document.getElementById('s').innerHTML = (d.game ? `<em>${esc(d.game)}</em> · ` : '') + esc(d.sub || '');
     clearTimeout(hideT);
     document.body.classList.add('busy');

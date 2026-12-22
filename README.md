@@ -20,16 +20,16 @@ Normálnu inštalačku s ikonkou v Štarte urobí `Vytvorit-instalacku.bat` (vý
 
 | Čo | Ako |
 |---|---|
-| **Uložiť clip** | `Alt+F10` uloží posledných 60 s. Dĺžku rýchlo zmeníš kliknutím na ňu v karte bufferu vľavo dole (15 s až 10 min) |
+| **Uložiť klip** | `Alt+F10` uloží posledných 60 s. Dĺžku rýchlo zmeníš kliknutím na ňu v karte bufferu vľavo dole (15 s až 10 min) |
 | **Nahrávanie** | `Alt+F9` spustí, druhé `Alt+F9` zastaví a uloží |
 | **Klipy** | Klik otvorí editor. `Ctrl` + klik (alebo krúžok v rohu) vyberie viac klipov, `Shift` + klik celý rozsah, `Ctrl+A` všetko. Vybrané klipy spojíš v editore alebo vymažeš (`Delete`) |
 | **Triedenie** | Pásik hier hore filtruje podľa hry (pravý klik na hru = premenovať). Hviezdička na klipe = obľúbené. Zoradíš podľa dátumu, dĺžky, veľkosti alebo názvu a zoskupíš podľa dní alebo hier. Hru klipu zmeníš cez pravý klik → *Zmeniť hru* |
 | **Priečinky** | Vľavo pod menu: *+* vytvorí skutočný podpriečinok v priečinku s klipmi. Klipy doň pretiahneš myšou, alebo pravý klik → *Presunúť do priečinka* (funguje aj pre viac vybraných). *Klipy* ukazujú len klipy mimo priečinkov, hľadanie ide cez všetky. Pravý klik na priečinok = premenovať, otvoriť v Prieskumníkovi, zrušiť (klipy sa vrátia späť, nič sa nemaže) |
-| **Krátky clip** | Druhá skratka (nastavíš v Nastavenia → Skratky) uloží len posledných 10 až 30 s |
+| **Krátky klip** | Druhá skratka (nastavíš v Nastavenia → Skratky) uloží len posledných 10 až 30 s |
 | **Náhľad** | Prejdi myšou po karte klipu a video sa pretáča podľa polohy myši |
 | **Import** | Pretiahni videá z Prieskumníka do appky (alebo na priečinok vľavo) a skopírujú sa do knižnice |
 | **Prehrávač** | Záložka *Prehrávač*: pretiahni do nej hocijaké video (MP4, MOV, MKV, WebM) alebo celý priečinok, prípadne *Otvoriť video…* / *Pridať priečinok…*. Nič sa nekopíruje ani nepresúva, appka si pamätá len odkaz. Video sa prehrá so všetkými zvukovými stopami a dá sa aj strihať (výsledok ide do knižnice, originál ostane). Jedno video stačí pustiť aj na tlačidlo *Prehrávač* vľavo |
-| **Upratovanie** | Nastavenia → Clipy: keď klipy zaberú viac ako 20 až 200 GB, najstaršie idú do Koša. Obľúbené a klipy v priečinkoch sa nikdy nemažú |
+| **Upratovanie** | Nastavenia → Klipy: keď klipy zaberú viac ako 20 až 200 GB, najstaršie idú do Koša. Obľúbené a klipy v priečinkoch sa nikdy nemažú |
 | **Hľadanie** | `Ctrl+F`. Hľadá v názve, hre, type aj dátume a nevadí mu diakritika. Výrazy sa dajú kombinovať: `dnes`, `včera`, `pondelok`, `16.10.`, `>30s`, `<2m`, `hra:valorant`, `typ:nahrávka`, `typ:strih`, `obľúbené` |
 | **Zdieľanie** | Pravý klik → *Zmenšiť* (20 MB, 10 MB, Nitro Basic 50 MB alebo vlastná veľkosť). Rozlíšenie a fps sa vyberú samy podľa dĺžky klipu a výsledok sa skopíruje do schránky, v Discorde stačí `Ctrl+V`. Klip môžeš z knižnice aj rovno pretiahnuť myšou do Discordu |
 | **Plná kvalita náhľadu** | Predvolene editor hrá pôvodný súbor, takže sa otvorí hneď a nič sa navyše nekóduje. Keď pod náhľadom vypneš *Plná kvalita*, prepne sa na rýchlu 720p kópiu (rýchlejšie skoky na slabšom PC). Kópia sa robí len vtedy |
@@ -39,17 +39,17 @@ Normálnu inštalačku s ikonkou v Štarte urobí `Vytvorit-instalacku.bat` (vý
 | **Text a šípky** | Klik na *Text* alebo na rýchly štýl (Klasický, Meme, Titulok, Neón, Žltý) pridá text na 4 sekundy. Šípku ťaháš vo videu. Text sa pri ťahaní prichytí na stred, poloha Hore / Stred / Dole jedným klikom, animácie objavenia (Fade, Pop, Zdola) aj zmiznutia |
 | **Uloženie** | Hore vpravo vyberieš veľkosť (pôvodná, 20 / 10 / 50 MB) a *Uložiť* (`Ctrl+S`). Po uložení môžeš klip rovno skopírovať do Discordu. Keď editor zavrieš s neuloženými úpravami, spýta sa, či ich chceš zahodiť |
 | **Hry** | LookAtThis sám nájde nainštalované hry (Steam, Epic, GOG, Ubisoft, Xbox, Riot, Minecraft) aj s ikonkami. Stopa Hra ich potom spozná aj v okne. Hra, ktorú launcher nepozná, dostane ikonku zo svojho .exe, keď ju appka prvýkrát uvidí spustenú |
-| **Viac hier v zázname** | Keď sa počas clipu alebo nahrávky vystriedajú hry, pri hre na karte je *+1*, *+2*… Klik ukáže zoznam hier s časom a klik na hru pustí záznam od miesta, kde sa začala |
+| **Viac hier v zázname** | Keď sa počas klipu alebo nahrávky vystriedajú hry, pri hre na karte je *+1*, *+2*… Klik ukáže zoznam hier s časom a klik na hru pustí záznam od miesta, kde sa začala |
 | **Keyframy (advanced editor)** | Tlačidlo *Keyframe* pri prehrávaní (`A`): prvý klik zapne animáciu, potom stačí posunúť hlavu a zmeniť obraz, keyframe pribudne sám. `[` a `]` skáču medzi keyframami |
-| **Overlay** | Po uložení clipu sa v rohu otvorí oko, ktoré sa pozrie na tvoj clip, alebo vybehne klapka (nad hrou v okne alebo v borderless režime, nie v exkluzívnom fullscreene). Animáciu, roh a zvuk vyberieš v Nastaveniach. Kým je overlay zapnutý, notifikácia Windowsu o uložení nechodí (len pri chybe). |
+| **Overlay** | Po uložení klipu sa v rohu otvorí oko, ktoré sa pozrie na tvoj klip, alebo vybehne klapka (nad hrou v okne alebo v borderless režime, nie v exkluzívnom fullscreene). Animáciu, roh a zvuk vyberieš v Nastaveniach. Kým je overlay zapnutý, notifikácia Windowsu o uložení nechodí (len pri chybe). |
 | **Slabší PC** | *Úsporný režim* (Nastavenia → Video) zníži fps na 30, rozlíšenie na max. 1080p (bez HW enkodéra 720p) a odľahčí enkodér. Na *Automaticky* sa zapne sám, keď má PC 4 jadrá a menej, menej ako 8 GB RAM alebo žiadny HW enkodér |
 | **Na pozadí** | Krížik okno len skryje. Appka beží v lište vedľa hodín a s Windowsom sa spúšťa skrytá |
 
-Clip má názov podľa hry, napríklad `VALORANT 2026-10-16 20-15-01.mp4`. Ukladá sa do `Videá\LookAtThis` (zmeníš v Nastaveniach).
+Klip má názov podľa hry, napríklad `VALORANT 2026-10-16 20-15-01.mp4`. Ukladá sa do `Videá\LookAtThis` (zmeníš v Nastaveniach).
 
-## Zvukové stopy v clipe
+## Zvukové stopy v klipe
 
-1. **Mix (všetko)**: systém, hlasový chat a mikrofón dokopy, aby si v bežnom prehrávači a na Discorde počul všetko. Dá sa vypnúť.
+1. **Mix (všetko)**: všetky zapnuté zvuky dokopy (systém, hlasový chat, mikrofón), aby si v bežnom prehrávači a na Discorde počul všetko. Dá sa vypnúť.
 2. **Systém**: všetko, čo počuješ, **okrem hlasového chatu** (ten má vlastnú stopu, takže v strihu nie je dvakrát). Vypneš to v *Zvuk → Systém → Bez Discordu*, potom je to obyčajný loopback zariadenia, na ktorom počúvaš.
 3. **Hra**: len zvuk hry. Automaticky sa chytí appka v popredí na celú obrazovku alebo borderless.
 4. **Discord**: len hlasový chat (appku vieš zmeniť, napr. na TeamSpeak)
@@ -72,7 +72,10 @@ V DaVinci Resolve aj Premiere sa každá stopa naimportuje zvlášť a s názvom
 
 - `native/fxaudio.exe`: malý pomocník v C (zdroják je `native/fxaudio.c`) zachytáva zvuk cez WASAPI. Každá stopa je jeden proces a zvuk posiela cez pomenovanú rúru do ffmpeg.
 - Obraz snímaš cez **ddagrab** (Desktop Duplication priamo na GPU) a kóduje sa cez **NVENC**. Keď NVENC nie je, appka skúsi AMD AMF, potom Intel QuickSync a nakoniec procesor (x264). Na NVIDII v natívnom rozlíšení obraz vôbec neopustí grafiku.
-- ffmpeg píše 2-sekundové segmenty do `%TEMP%\LookAtThis-buffer`. Staré segmenty sa mažú, clip vznikne spojením posledných segmentov bez prekódovania, takže sa uloží za zlomok sekundy.
+- ffmpeg píše 2-sekundové segmenty do `%TEMP%\LookAtThis-buffer`. Staré segmenty sa mažú, klip vznikne spojením posledných segmentov bez prekódovania, takže sa uloží za zlomok sekundy.
+- Exporty a klipy sa píšu do súboru `….lat-part.mp4` a na konečné meno sa premenujú, až keď sú celé. Nedokončené zvyšky po páde appka uprace sama.
+- Počas nahrávania appka stráži voľné miesto. Keď by sa nahrávka na disk už nezmestila, zastaví ju a uloží.
+- Nastavenia a zoznam klipov majú zálohu (`.bak`), ktorá sa použije, keď sa súbor poškodí.
 - Ak sa ffmpeg nerozbehne, appka sama skúsi ľahší režim (cez systémovú pamäť, potom x264).
 - Editory čítajú zvukové stopy zvlášť (krátke kopírovanie bez prekódovania, cudzie kodeky ako Opus či AC-3 sa prevedú na AAC). Priebeh zvuku na osi sa dopočíta na pozadí.
 - Na pozadí sa šetrí: zoznam enkodérov sa zisťuje raz za 30 dní, skryté okno sa po minúte úplne zavrie (pri spustení s Windowsom sa ani neotvorí) a overlay okno existuje len pár sekúnd po uložení.
@@ -82,6 +85,8 @@ Pomocníka skompiluješ znova takto (stačí raz, `fxaudio.exe` už je v prieči
 pip install ziglang
 python -m ziglang cc -target x86_64-windows-gnu -O2 -s -o native/fxaudio.exe native/fxaudio.c -lole32 -lshell32 -luser32
 ```
+
+Testy: `npm test` (skladanie klipov a exporty skúša naozajstným ffmpeg, OBS ani hru nepotrebuje).
 
 ## Keď niečo nejde
 

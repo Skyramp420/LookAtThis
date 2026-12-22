@@ -50,9 +50,9 @@
       <div class="buf-bar"><i id="bufFill"></i></div>
       <div class="buf-sub"><span class="buf-t"><span id="bufText">—</span><button type="button" class="buf-len" id="bufLen" title="Koľko sekúnd sa uloží"></button></span><span id="bufEnc"></span></div>
       <div class="buf-keys">
-        <div><button type="button" class="kbd hkq" id="hkClip" data-hk="clip" title="Klikni a stlač novú skratku">Alt+F10</button><span>clip</span></div>
+        <div><button type="button" class="kbd hkq" id="hkClip" data-hk="clip" title="Klikni a stlač novú skratku">Alt+F10</button><span>klip</span></div>
         <div><button type="button" class="kbd hkq" id="hkRec" data-hk="record" title="Klikni a stlač novú skratku">Alt+F9</button><span>nahrávanie</span></div>
-        <div id="hkShortRow" hidden><button type="button" class="kbd hkq" id="hkShort" data-hk="short" title="Klikni a stlač novú skratku"></button><span>krátky clip</span></div>
+        <div id="hkShortRow" hidden><button type="button" class="kbd hkq" id="hkShort" data-hk="short" title="Klikni a stlač novú skratku"></button><span>krátky klip</span></div>
         <div id="hkMarkRow" hidden><button type="button" class="kbd hkq" id="hkMark" data-hk="mark" title="Klikni a stlač novú skratku"></button><span>značka</span></div>
       </div>
     </div>
@@ -70,7 +70,7 @@
         <div class="rec-meta"><b id="recWhat">Buffer je vypnutý</b><span id="recSub"></span></div>
         <button class="rec-btn" id="recBtn">Nahrávať</button>
       </div>
-      <button class="btn primary" id="clipBtn"><svg viewBox="0 0 20 20"><path d="M6 4H4.5A1.5 1.5 0 0 0 3 5.5v9A1.5 1.5 0 0 0 4.5 16H6M14 4h1.5A1.5 1.5 0 0 1 17 5.5v9a1.5 1.5 0 0 1-1.5 1.5H14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/></svg><span>Uložiť clip</span></button>
+      <button class="btn primary" id="clipBtn"><svg viewBox="0 0 20 20"><path d="M6 4H4.5A1.5 1.5 0 0 0 3 5.5v9A1.5 1.5 0 0 0 4.5 16H6M14 4h1.5A1.5 1.5 0 0 1 17 5.5v9a1.5 1.5 0 0 1-1.5 1.5H14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/></svg><span>Uložiť klip</span></button>
     </header>
     <div class="rw" id="recWarn" hidden></div>
 
@@ -86,6 +86,7 @@
 
   <script src="../shared/games.js"></script>
   <script src="../shared/compress.js"></script>
+  <script src="../shared/mix.js"></script>
   <script src="../shared/changelog.js"></script>
   <script src="ui.js"></script>
   <script src="cal.js"></script>

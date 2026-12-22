@@ -107,6 +107,7 @@ window.Player = (function () {
 
   /* clips: jeden klip alebo pole klipov (poradie = poradie na osi); opts.library() vráti klipy z knižnice */
   let openEd = 0; // počet otvorených editorov (okno appky sa vtedy na pozadí nezatvára)
+  let curDirty = null;   // má otvorený editor neuložené úpravy? (pýta sa hlavný proces pri ukončení appky)
   let curCleanup = null; // upratanie práve otvoreného editora
   function open(clips, opts = {}) {
     // druhé otvorenie (dvojklik, klik + Enter…): predošlý editor najprv úplne uprac, inak by jeho video hralo
@@ -598,6 +599,7 @@ window.Player = (function () {
     function updUndo() { $('#bUndo', m).disabled = !undoStack.length; $('#bRedo', m).disabled = !redoStack.length; }
     $('#bUndo', m).onclick = undo; $('#bRedo', m).onclick = redo;
     const dirty = () => savedSnap != null && snap() !== savedSnap;
+    curDirty = dirty;
 
     /* ================= strihové operácie ================= */
     function split() {
@@ -1847,6 +1849,7 @@ window.Player = (function () {
     function cleanup() {
       if (closed) return;
       if (curCleanup === cleanup) curCleanup = null;
+      if (curDirty === dirty) curDirty = null;
       openEd = Math.max(0, openEd - 1);
       document.removeEventListener('fullscreenchange', onFs);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
@@ -1905,5 +1908,5 @@ window.Player = (function () {
     init().catch(e => { toast('error', 'Editor sa nepodarilo otvoriť', e.message); closeModal(true); });
   }
 
-  return { open, busy: () => openEd > 0, _onEvent: null };
+  return { open, busy: () => openEd > 0, dirty: () => { try { return !!(curDirty && curDirty()); } catch (e) { return false; } }, _onEvent: null };
 })();

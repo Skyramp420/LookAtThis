@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, Notification, nativeImage, globalShortcut, screen, nativeTheme, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Tray, Menu, Notification, nativeImage, globalShortcut, screen, nativeTheme, powerMonitor, powerSaveBlocker } = require('electron');
 const U = require('./updater');
 const Calib = require('./calib');
 const path = require('path');
@@ -17,6 +17,9 @@ const ObsConfig = require('./obs-config');
 const Compress = require('../shared/compress');
 const GameScan = require('./games-scan');
 const Store = require('./store');
+const Partial = require('./partial');
+const Disk = require('./diskguard');
+const { ThumbGate } = require('./thumb-gate');
 const Games = require('../shared/games');
 
 app.setAppUserModelId('sk.shapefx.lookatthis');
@@ -112,15 +115,28 @@ function moveFile(a, b) {
 }
 /* práve bežiaci export advanced editora: drží jeho ffmpeg procesy, aby sa dal zrušiť */
 let curExport = null;
-function exportCtl() {
+/* všetko, čo práve vyrába video (exporty, zmenšovanie, prevod HDR): pri ukončení appky sa na to opýtame a zrušíme to */
+const tasks = new Set();
+function exportCtl() { return curExport = taskCtl(); }
+function taskCtl() {
   const procs = new Set();
+  let end; const finished = new Promise(r => { end = r; });
   const ctl = {
     cancelled: false,
     track(p) { procs.add(p); p.on('close', () => procs.delete(p)); if (ctl.cancelled) killProc(p); },
-    cancel() { ctl.cancelled = true; for (const p of procs) killProc(p); }
+    cancel() { ctl.cancelled = true; for (const p of procs) killProc(p); },
+    finished,
+    done() { tasks.delete(ctl); if (curExport === ctl) curExport = null; updateAwake(); end(); }
   };
-  curExport = ctl;
+  tasks.add(ctl); updateAwake();
   return ctl;
+}
+/* kým sa nahráva alebo exportuje, Windows nesmie PC uspať (obrazovka zhasnúť môže) */
+let awakeId = null;
+function updateAwake() {
+  const want = tasks.size > 0 || !!(engine && (engine.recording || engine.stopping));
+  if (want && awakeId == null) awakeId = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!want && awakeId != null) { try { powerSaveBlocker.stop(awakeId); } catch (e) { } awakeId = null; }
 }
 function killProc(p) {
   // na Windows /T zabije aj prípadné podprocesy, /F hneď (ffmpeg pri zrušení nič zachraňovať nemusí)
@@ -162,9 +178,11 @@ async function refreshDevices() {
   return { devices, sessions };
 }
 
-/* ---------- knižnica clipov ---------- */
+/* ---------- knižnica klipov ---------- */
 const VIDEO = /\.(mp4|mkv|mov)$/i;
-let thumbQueue = [], thumbBusy = false;
+const isClip = f => VIDEO.test(f) && !Partial.isPart(f); // rozpracované exporty do knižnice nepatria
+let thumbQueue = [], thumbBusy = false, thumbRetryT = null;
+const thumbGate = new ThumbGate(); // súbory bez náhľadu (poškodené, ešte sa kopírujú) sa neskúšajú stále dokola
 function thumbFile(p, mtime) { return path.join(THUMBS, crypto.createHash('sha1').update(p + '|' + mtime).digest('hex').slice(0, 20) + '.jpg'); }
 /* priečinky = skutočné podpriečinky v priečinku s klipmi (jedna úroveň) */
 const cleanName = n => String(n || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '').trim().slice(0, 80);
@@ -209,20 +227,20 @@ function listClips() {
 function scanClips() {
   const dir = store.get().clipsDir;
   let files = [];
-  try { files = fs.readdirSync(dir).filter(f => VIDEO.test(f)).map(f => ['', f]); } catch (e) { return []; }
-  for (const fo of listFolders()) { try { fs.readdirSync(path.join(dir, fo)).filter(f => VIDEO.test(f)).forEach(f => files.push([fo, f])); } catch (e) { } }
+  try { files = fs.readdirSync(dir).filter(isClip).map(f => ['', f]); } catch (e) { return []; }
+  for (const fo of listFolders()) { try { fs.readdirSync(path.join(dir, fo)).filter(isClip).forEach(f => files.push([fo, f])); } catch (e) { } }
   const meta = store.meta();
   return files.map(([folder, f]) => {
     const p = path.join(dir, folder, f);
     let st; try { st = fs.statSync(p); } catch (e) { return null; }
     const th = thumbFile(p, st.mtimeMs);
     const hasThumb = fs.existsSync(th);
-    if (!hasThumb && !queued.has(p)) { queued.add(p); thumbQueue.push(p); }
+    if (!hasThumb && !queued.has(p) && thumbGate.allow(p, st)) { queued.add(p); thumbQueue.push(p); }
     const m = meta[p] || {};
     const name = f.replace(VIDEO, '');
     // hru a typ vieme odvodiť aj z názvu súboru (klipy zo starších verzií alebo bez záznamu)
     const kind = m.kind || (/\(\d+ MB\)/.test(name) ? 'small' : /\(strih/.test(name) ? 'cut' : /\(upraven/.test(name) ? 'edit' : /\(orez/.test(name) ? 'trim' : /^nahrávka /i.test(name) ? 'rec' : '');
-    return { path: p, folder, name, ext: path.extname(f).slice(1), size: st.size, mtime: st.mtimeMs, thumb: hasThumb ? th : null, duration: m.duration || 0, game: m.game === '-' ? '' : m.game ? m.game : Games.fromFileName(name), kind, fav: !!m.fav, win: m.win || null, marks: m.marks || null, fg: m.fg || null };
+    return { path: p, folder, name, ext: path.extname(f).slice(1), size: st.size, mtime: st.mtimeMs, thumb: hasThumb ? th : null, duration: m.duration || 0, game: m.game === '-' ? '' : m.game ? m.game : Games.fromFileName(name), kind, fav: !!m.fav, win: m.win || null, marks: m.marks || null, fg: m.fg || null, bad: !hasThumb && !m.duration && thumbGate.broken(p, st) };
   }).filter(Boolean).sort((a, b) => b.mtime - a.mtime);
 }
 /* ---------- záložka Prehrávač: cudzie videá a priečinky (len odkazy, súbory ostávajú tam, kde sú) ---------- */
@@ -232,7 +250,7 @@ function videoInfo(p) {
   let st; try { st = fs.statSync(p); } catch (e) { return null; }
   if (!st.isFile()) return null;
   const th = thumbFile(p, st.mtimeMs), hasThumb = fs.existsSync(th), m = store.meta()[p] || {};
-  if (!hasThumb && !queued.has(p)) { queued.add(p); thumbQueue.push(p); }
+  if (!hasThumb && !queued.has(p) && thumbGate.allow(p, st)) { queued.add(p); thumbQueue.push(p); }
   return { path: p, name: path.basename(p).replace(/\.[^.]+$/, ''), ext: path.extname(p).slice(1).toLowerCase(), size: st.size, mtime: st.mtimeMs, thumb: hasThumb ? th : null, duration: m.duration || 0, external: true };
 }
 function playerList() {
@@ -240,7 +258,7 @@ function playerList() {
   for (const src of store.get().playerSources || []) {
     if (src.type === 'folder') {
       let names = [], missing = false;
-      try { names = fs.readdirSync(src.path).filter(f => PLAY_VIDEO.test(f)); } catch (e) { missing = true; }
+      try { names = fs.readdirSync(src.path).filter(f => PLAY_VIDEO.test(f) && !Partial.isPart(f)); } catch (e) { missing = true; }
       const items = names.map(f => videoInfo(path.join(src.path, f))).filter(Boolean).sort((a, b) => b.mtime - a.mtime).slice(0, 500);
       out.push({ type: 'folder', path: src.path, name: path.basename(src.path) || src.path, missing, items, more: Math.max(0, names.length - 500) });
     } else {
@@ -287,9 +305,14 @@ async function pumpThumbs() {
     try {
       const st = fs.statSync(p);
       fs.mkdirSync(THUMBS, { recursive: true });
-      await thumbnail(FFMPEG, p, thumbFile(p, st.mtimeMs));
-      if (!store.meta()[p] || !store.meta()[p].duration) { const pr = await probe(FFMPEG, p); store.setMeta(p, { duration: pr.duration }); }
-      did++;
+      const ok = await thumbnail(FFMPEG, p, thumbFile(p, st.mtimeMs));
+      if (!store.meta()[p] || !store.meta()[p].duration) { const pr = await probe(FFMPEG, p); if (pr.duration) store.setMeta(p, { duration: pr.duration }); }
+      if (ok) { thumbGate.ok(p); did++; }
+      else {
+        // okno obnov len pri prvom neúspechu; keby sa obnovovalo pri každom, súbor by sa hneď zaradil znova (nekonečná slučka)
+        if (!thumbGate.bad.has(p)) { did++; log.warn('náhľad sa nedá vyrobiť: ' + p); }
+        if (thumbGate.fail(p, st)) { clearTimeout(thumbRetryT); thumbRetryT = setTimeout(() => { invalidateClips(); pushState(); }, 6000); }
+      }
     } catch (e) { }
     queued.delete(p);
     if (did && Date.now() - lastPush > 2500) { lastPush = Date.now(); invalidateClips(); send('state', fullState()); send('event', { type: 'thumbs' }); }
@@ -495,7 +518,12 @@ function pushState() { clearTimeout(pushT); pushT = setTimeout(() => { send('sta
 function toast(kind, title, body, extra) { send('event', { type: 'toast', kind, title, body, ...extra }); }
 
 /* ---------- akcie ---------- */
-const CAPTURE_KEYS = ['powerSave', 'monitor', 'fps', 'resolution', 'quality', 'encoder', 'codec', 'cursor', 'tracks', 'games', 'exclude', 'sysNoVoice', 'fullVolume'];
+const CAPTURE_KEYS = ['powerSave', 'monitor', 'fps', 'resolution', 'quality', 'encoder', 'codec', 'cursor', 'tracks', 'games', 'exclude', 'sysNoVoice', 'fullVolume', 'hdrMode'];
+/* treba kvôli zmene nastavení reštartovať buffer? */
+function captureChanged(a, b) {
+  const diff = k => JSON.stringify(a[k]) !== JSON.stringify(b[k]);
+  return CAPTURE_KEYS.some(diff) || (b.quality === 'custom' && diff('qualityMbps')) || (!!engine.hdrInfo && diff('hdrBright'));
+}
 let restartT = null;
 
 /* okno (z fxkeys) → výrez 0–1 vzhľadom na nahrávaný monitor; null pri celej obrazovke / inom monitore */
@@ -717,16 +745,17 @@ async function saveClipViaObs(seconds) {
   let dest = path.join(s.clipsDir, base + '.mp4'), k = 2;
   while (fs.existsSync(dest)) dest = path.join(s.clipsDir, `${base} (${k++}).mp4`);
   let merged = false;
+  const part = Partial.partOf(dest);
   if (latR.status === 'fulfilled') {
     // ktorá stopa v klipe LookAtThis je „zvuk počítača“ (na porovnanie so zvukom z OBS)
     const order = engine.trackOrder || [];
-    const sysI = order.findIndex(t => t.id === 'system'), micI = order.findIndex(t => t.id === 'mic');
-    const mix = s.mixTrack && sysI >= 0 && micI >= 0;
+    const sysI = order.findIndex(t => t.id === 'system');
+    const mix = s.mixTrack && engine.mixOf(order).length > 0;
     const latRef = sysI >= 0 ? sysI + (mix ? 1 : 0) : 0;
     try {
       const m = await mergeObsWithTracks({
         ffmpeg: FFMPEG, probe: f => probe(FFMPEG, f), obsFile, latFile: latR.value.path, latRef,
-        endGap: 0.45, seconds: seconds || null, out: dest, comment: `LookAtThis${g ? ' · ' + g : ''} · obraz cez OBS`,
+        endGap: 0.45, seconds: seconds || null, out: part, comment: `LookAtThis${g ? ' · ' + g : ''} · obraz cez OBS`,
       });
       merged = true;
       log.info(`OBS klip: obraz z OBS + ${m.tracks} zvukových stôp z LookAtThis, posun ${m.d.toFixed(3)} s (${m.how})`);
@@ -736,8 +765,9 @@ async function saveClipViaObs(seconds) {
   if (merged) { try { fs.unlinkSync(obsFile); } catch (e) {} }
   else {
     // záloha: aspoň klip z OBS tak, ako je (obraz + zvuk počítača)
-    try { fs.renameSync(obsFile, dest); } catch (e) { fs.copyFileSync(obsFile, dest); try { fs.unlinkSync(obsFile); } catch (x) {} }
+    moveFile(obsFile, part);
   }
+  dest = await Partial.finish(part, dest);
   let secs = seconds || s.bufferSeconds;
   try { const info = await probe(FFMPEG, dest); if (info.duration) secs = Math.round(info.duration); } catch (e) {}
   return { path: dest, game: g, seconds: secs, viaObs: true };
@@ -746,9 +776,9 @@ function stampNow() {
   const d = new Date(), p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
 }
-/* ukladanie clipu: hneď po stlačení skratky sa v rohu ukáže „Ukladám clip…“ (skladanie trvá pár sekúnd, a bez toho
-   nie je vidieť, či sa skratka vôbec zachytila). Overlay potom plynule prejde na „Clip uložený“ alebo na chybu. */
-let savingSince = 0;
+/* ukladanie klipu: hneď po stlačení skratky sa v rohu ukáže „Ukladám klip…“ (skladanie trvá pár sekúnd, a bez toho
+   nie je vidieť, či sa skratka vôbec zachytila). Overlay potom plynule prejde na „Klip uložený“ alebo na chybu. */
+let savingSince = 0, savingP = null;
 function lenLabel(s) { return s >= 120 ? Math.round(s / 60) + ' min' : s + ' s'; }
 async function saveClip(seconds) {
   // druhé stlačenie skratky, kým sa prvý clip ešte ukladá, by urobilo duplikát; zaseknuté ukladanie sa po 90 s uvoľní
@@ -758,10 +788,12 @@ async function saveClip(seconds) {
   try {
     if (engine.canSave() || (obsOn() && lastBlockedExe)) {
       const buf = store.get().bufferSeconds || 60;
-      showOverlay({ kind: 'saving', title: 'Ukladám clip', sub: 'posledných ' + lenLabel(Math.min(seconds || buf, buf)), ms: 60000 });
+      showOverlay({ kind: 'saving', title: 'Ukladám klip', sub: 'posledných ' + lenLabel(Math.min(seconds || buf, buf)), ms: 60000 });
     }
-    await saveClipNow(seconds);
+    savingP = saveClipNow(seconds);
+    await savingP;
   } finally {
+    savingP = null;
     savingSince = 0;
     send('event', { type: 'saving', on: false });
     hideSavingOverlay();
@@ -785,12 +817,12 @@ async function saveClipNow(seconds) {
     try {
       const r = await saveClipViaObs(seconds);
       store.setMeta(r.path, { game: r.game, duration: r.seconds, kind: 'clip', viaObs: true });
-      announce(r, 'Clip uložený (OBS)');
+      announce(r, 'Klip uložený (OBS)');
       return;
     } catch (e) {
       log.warn('OBS klip: ' + e.message);
-      toast('error', 'Clip cez OBS sa neuložil', e.message);
-      showOverlay({ kind: 'error', title: 'Clip cez OBS sa neuložil', sub: e.message, ms: 3500 });
+      toast('error', 'Klip cez OBS sa neuložil', e.message);
+      showOverlay({ kind: 'error', title: 'Klip cez OBS sa neuložil', sub: e.message, ms: 3500 });
       return;
     }
   }
@@ -803,25 +835,41 @@ async function saveClipNow(seconds) {
     const lastFg = fgLog[fgLog.length - 1];
     log.info(`clip: okno hry ${win ? JSON.stringify(win) : 'žiadne (celá obrazovka)'}, prepnutia ${fg.list.map(x => x.name).join(' → ') || '—'}, popredie ${lastFg ? lastFg.exe + ' aff=' + lastFg.r.aff : '?'}`);
     store.setMeta(r.path, { game: r.game, duration: r.seconds, kind: 'clip', ...(win ? { win } : {}), ...(mk.length ? { marks: mk } : {}), ...(fg.list.length ? { fg: fg.list } : {}) });
-    announce(r, 'Clip uložený');
+    announce(r, 'Klip uložený');
   } catch (e) {
     log.warn('clip', e.message);
-    toast('error', 'Clip sa neuložil', e.message);
-    showOverlay({ kind: 'error', title: 'Clip sa neuložil', sub: e.message, ms: 3500 });
+    toast('error', 'Klip sa neuložil', e.message);
+    showOverlay({ kind: 'error', title: 'Klip sa neuložil', sub: e.message, ms: 3500 });
     send('event', { type: 'sound', name: 'error' }); playSound('error');
-    if (store.get().notify && (!win || !win.isVisible())) notify('Clip sa neuložil', e.message);
+    if (store.get().notify && (!win || !win.isVisible())) notify('Klip sa neuložil', e.message);
   }
 }
-async function toggleRecord() {
+/* štart aj zastavenie chvíľu trvajú: ďalšie stlačenie (dvojklik) počas nich nič nové nespustí */
+let recJob = null;
+function toggleRecord() {
+  if (recJob) { log.info('nahrávanie: predošlé stlačenie sa ešte vybavuje'); return recJob; }
+  recJob = toggleRecordNow().finally(() => { recJob = null; updateAwake(); });
+  return recJob;
+}
+/* údaje k uloženej nahrávke: hra, značky, prepnutia okien */
+function recMeta(r, since) {
+  const to = since + r.seconds * 1000, mk = marksIn(since, to), fg = fgDuring(since, to);
+  store.setMeta(r.path, { game: r.game, duration: r.seconds, kind: 'rec', ...(fg.win ? { win: fg.win } : {}), ...(mk.length ? { marks: mk } : {}), ...(fg.list.length ? { fg: fg.list } : {}) });
+}
+async function toggleRecordNow() {
   try {
     if (engine.recording) {
       const since = engine.recording.since;
       log.info(`nahrávanie: stop po ${fmtSecs((Date.now() - since) / 1000)}`);
       showOverlay({ kind: 'saving', title: 'Ukladám nahrávku', sub: fmtSecs((Date.now() - since) / 1000), ms: 600000 });
       let r;
-      try { r = await engine.stopRecording(store.get().clipsDir); } catch (e) { hideSavingOverlay(); throw e; }
+      try { r = await engine.stopRecording(store.get().clipsDir); } catch (e) {
+        hideSavingOverlay();
+        if (/prázdna/.test(e.message)) throw e;
+        throw new Error(`Nahrávka sa neuložila (${e.message}). Je v bezpečnej kópii, po ďalšom spustení appky ju skúsim poskladať znova.`);
+      }
       if (!r) hideSavingOverlay();
-      if (r) { const to = since + r.seconds * 1000, mk = marksIn(since, to), fg = fgDuring(since, to); store.setMeta(r.path, { game: r.game, duration: r.seconds, kind: 'rec', ...(fg.win ? { win: fg.win } : {}), ...(mk.length ? { marks: mk } : {}), ...(fg.list.length ? { fg: fg.list } : {}) }); announce(r, 'Nahrávka uložená'); }
+      if (r) { recMeta(r, since); announce(r, 'Nahrávka uložená'); }
       if (!store.get().bufferEnabled) await engine.stop();
     } else {
       await engine.startRecording();
@@ -833,7 +881,36 @@ async function toggleRecord() {
   } catch (e) { log.warn('nahrávanie', e.message); toast('error', 'Nahrávanie', e.message); }
   pushState();
 }
-/* ---------- overlay v rohu obrazovky (klapka po uložení clipu) ----------
+/* ---------- miesto na disku ---------- */
+let diskState = 'ok', diskBusy = false;
+async function checkDisk() {
+  if (diskBusy || !engine.proc) return;
+  diskBusy = true;
+  try {
+    const rec = engine.recording, dir = store.get().clipsDir;
+    const freeTmp = await Disk.free(TMP);
+    // na disk s klipmi sa pozeráme len počas nahrávky, nech ho pri bežnom hraní zbytočne nebudíme
+    const same = rec ? await Disk.sameDisk(TMP, dir) : false;
+    const freeClips = rec ? (same ? freeTmp : await Disk.free(dir)) : null;
+    const next = Disk.decide({ freeTmp, freeClips, sameDisk: same, recording: !!rec, recBytes: rec ? rec.bytes || 0 : 0 });
+    if (next === diskState) return;
+    diskState = next;
+    if (next === 'ok') return;
+    const gb = (Math.min(freeTmp == null ? Infinity : freeTmp, freeClips == null ? Infinity : freeClips) / 1e9).toFixed(1).replace('.', ',');
+    log.warn(`miesto na disku: ${next}, voľných ${gb} GB${rec ? `, nahrávka ${((rec.bytes || 0) / 1e9).toFixed(1)} GB` : ''}`);
+    if (next === 'stop' && rec && engine.recording === rec && !recJob) {
+      toast('warn', 'Nahrávanie zastavené', `Na disku je už len ${gb} GB. Nahrávku ukladám, kým sa na disk zmestí.`);
+      notify('LookAtThis: nahrávanie zastavené', 'Dochádza miesto na disku, nahrávku ukladám.');
+      await toggleRecord();
+      diskState = 'warn';
+    } else {
+      toast('warn', 'Dochádza miesto na disku', `Voľných je ${gb} GB. ${rec ? 'Keď bude miesta priveľmi málo, nahrávku sám zastavím a uložím.' : 'Uvoľni nejaké, inak sa klipy nemusia uložiť.'}`);
+      if (rec) showOverlay({ kind: 'error', title: 'Dochádza miesto na disku', sub: `Voľných ${gb} GB`, ms: 4000 });
+    }
+  } catch (e) { log.warn('miesto na disku', e.message); }
+  finally { diskBusy = false; }
+}
+/* ---------- overlay v rohu obrazovky (klapka po uložení klipu) ----------
    Priehľadné okno nad všetkým, myš ním prechádza. Vidno ho nad hrami v okne a v borderless režime;
    v exkluzívnom fullscreene (staré DirectX) ho Windows nad hru nepustí. */
 let ov = null, ovReady = null, ovHide = null, ovKind = '';
@@ -946,7 +1023,7 @@ function watchClips() {
   try {
     fs.mkdirSync(dir, { recursive: true });
     watcher = fs.watch(dir, { recursive: true }, (ev, f) => {
-      if (f && !/\.(mp4|mkv|mov)$/i.test(f) && path.extname(f)) return;
+      if (f && (Partial.isPart(f) || (!/\.(mp4|mkv|mov)$/i.test(f) && path.extname(f)))) return;
       clearTimeout(watchT); watchT = setTimeout(() => { invalidateClips(); pushState(); }, 1200);
     });
     watcher.on('error', () => { });
@@ -979,7 +1056,7 @@ function applySettings(before, now) {
   engine.settings = now;
   if (before.bufferEnabled !== now.bufferEnabled) {
     if (now.bufferEnabled) engine.start(now); else if (!engine.recording) engine.stop();
-  } else if (CAPTURE_KEYS.some(k => JSON.stringify(before[k]) !== JSON.stringify(now[k]))) {
+  } else if (captureChanged(before, now)) {
     clearTimeout(restartT);
     restartT = setTimeout(async () => {
       const ok = await engine.restart(store.get());
@@ -1066,7 +1143,7 @@ async function runAction(type, p = {}) {
       return r;
     }
     case 'updateCheck': return U.check();
-    case 'updateInstall': return U.install(() => { quitting = true; });
+    case 'updateInstall': return U.install(prepareUpdate);
     case 'importClips': {
       // pretiahnuté videá z Prieskumníka: skopírujú sa do knižnice (originál ostane)
       const to = folderDir(p.folder || '');
@@ -1075,7 +1152,7 @@ async function runAction(type, p = {}) {
       for (const f of p.paths || []) {
         if (!VIDEO.test(f) || !fs.existsSync(f)) { failed.push(path.basename(f)); continue; }
         if (path.dirname(path.resolve(f)) === path.resolve(to)) continue;
-        try { const out = uniquePath(to, path.basename(f)); await fs.promises.copyFile(f, out); const st = fs.statSync(f); fs.utimesSync(out, st.atime, st.mtime); done.push(out); }
+        try { const out = uniquePath(to, path.basename(f)); done.push(await Partial.writeVia(out, async part => { await fs.promises.copyFile(f, part); const st = fs.statSync(f); fs.utimesSync(part, st.atime, st.mtime); })); }
         catch (e) { failed.push(path.basename(f)); log.warn('import', f, e.message); }
       }
       pushState(); return { imported: done, failed };
@@ -1114,7 +1191,10 @@ async function runAction(type, p = {}) {
       let out = `${base} (SDR).mp4`, k = 2;
       while (fs.existsSync(out)) out = `${base} (SDR ${k++}).mp4`;
       log.info('HDR → SDR: ' + p.path);
-      const r = await toSdr(FFMPEG, { file: p.path, out }, engine.pickEncoder(store.get()), f => send('event', { type: 'sdrProgress', value: f, path: p.path }));
+      const ctl = taskCtl();
+      let r;
+      try { out = await Partial.writeVia(out, async part => { r = await toSdr(FFMPEG, { file: p.path, out: part, ctl }, engine.pickEncoder(store.get()), f => send('event', { type: 'sdrProgress', value: f, path: p.path })); }); }
+      finally { ctl.done(); }
       const m = store.meta()[p.path] || {};
       store.setMeta(out, { game: m.game, duration: m.duration });
       invalidateClips(); pushState();
@@ -1129,10 +1209,11 @@ async function runAction(type, p = {}) {
       let out = `${base} (${targetMB} MB).mp4`, k = 2;
       while (fs.existsSync(out)) out = `${base} (${targetMB} MB ${k++}).mp4`;
       const tmpDir = path.join(EDIT, 'pass-' + Date.now());
+      const ctl = taskCtl();
       let r;
       try {
-        r = await compressClip(FFMPEG, { file: p.path, out, targetMB, plan, tmpDir }, engine.pickEncoder(store.get()), f => send('event', { type: 'compressProgress', value: f, path: p.path }));
-      } finally { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) { } }
+        out = await Partial.writeVia(out, async part => { r = await compressClip(FFMPEG, { file: p.path, out: part, targetMB, plan, tmpDir, ctl }, engine.pickEncoder(store.get()), f => send('event', { type: 'compressProgress', value: f, path: p.path })); });
+      } finally { ctl.done(); try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) { } }
       const m = store.meta()[p.path] || {};
       store.setMeta(out, { game: m.game, duration: info.duration, kind: 'small' });
       if (p.copy && !r.over) await copyFileToClipboard(out);
@@ -1140,7 +1221,7 @@ async function runAction(type, p = {}) {
       return { out, size: r.size, over: !!r.over, plan, copied: !!(p.copy && !r.over) };
     }
     case 'scanGames': return scanGames();
-    case 'testOverlay': showOverlay({ kind: 'clip', title: 'Clip uložený', game: 'Ukážka', sub: '1:00', test: true }); return true;
+    case 'testOverlay': showOverlay({ kind: 'clip', title: 'Klip uložený', game: 'Ukážka', sub: '1:00', test: true }); return true;
     case 'copyFile': await copyFileToClipboard(p.path); return true;
     case 'setClipMeta': {
       // obľúbené a ručne priradená hra (game: '' = bez hry, null = podľa názvu súboru)
@@ -1186,7 +1267,8 @@ async function runAction(type, p = {}) {
       if (target) { const b0 = out.replace(/\)\.mp4$/, ` ${target} MB).mp4`); out = b0; let kk = 2; while (fs.existsSync(out)) out = b0.replace(/\)\.mp4$/, ` ${kk++}).mp4`); }
       const enc = engine.pickEncoder(store.get());
       const ctl = exportCtl();
-      const t0 = Date.now();
+      const t0 = Date.now(), dst = out;
+      out = Partial.partOf(dst); // v knižnici sa ukáže až hotové video
       try {
         const prog = f => send('event', { type: 'exportProgress', value: target ? f * 0.55 : f });
         const OD = p.segments.reduce((a, x) => a + Math.max(0, x.out - x.in) / Math.max(0.25, Math.min(4, Number(x.speed) || 1)), 0);
@@ -1201,12 +1283,13 @@ async function runAction(type, p = {}) {
           if (!plan.ok) throw new Error(`Strih je na ${target} MB pridlhý (max ${Math.floor(plan.maxSeconds / 60)} min ${plan.maxSeconds % 60} s). Ulož ho v pôvodnej kvalite alebo skráť.`);
           await compressClip(FFMPEG, { file: mid, out, targetMB: target, plan, tmpDir: path.join(tmp, 'pass'), ctl }, enc, f => send('event', { type: 'exportProgress', value: 0.55 + f * 0.45 }));
         }
+        out = await Partial.finish(out, dst);
         log.info(`Simple editor: uložené za ${((Date.now() - t0) / 1000).toFixed(1)} s (${(OD).toFixed(1)} s videa, ${enc.name}${target ? `, ${target} MB` : ''})`);
       } catch (e) {
         try { fs.unlinkSync(out); } catch (x) { }
         if (ctl.cancelled) { const c = new Error('Uloženie bolo zrušené'); c.cancelled = true; throw c; }
         throw e;
-      } finally { if (curExport === ctl) curExport = null; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } }
+      } finally { ctl.done(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } }
       const m = store.meta()[first] || {};
       store.setMeta(out, { game: m.game, duration: p.segments.reduce((a, x) => a + (x.out - x.in) / (Number(x.speed) || 1), 0), kind: multi ? 'cut' : 'edit' });
       pushState(); return out;
@@ -1293,7 +1376,8 @@ async function runAction(type, p = {}) {
       }
       const enc = engine.pickEncoder(store.get());
       const ctl = exportCtl();
-      const tExp = Date.now();
+      const tExp = Date.now(), dst = out;
+      out = Partial.partOf(dst); // v knižnici sa ukáže až hotové video
       try {
         const prog = f => send('event', { type: 'exportProgress', value: target ? f * 0.55 : f });
         if (!target) await exportProject(FFMPEG, { ...p, out, overlays }, enc, videoEncArgs, prog, ctl);
@@ -1306,13 +1390,14 @@ async function runAction(type, p = {}) {
           if (!plan.ok) throw new Error(`Video je na ${target} MB pridlhé (max ${Math.floor(plan.maxSeconds / 60)} min ${plan.maxSeconds % 60} s). Exportuj v pôvodnej kvalite alebo ho skráť.`);
           await compressClip(FFMPEG, { file: mid, out, targetMB: target, plan, tmpDir: path.join(tmp, 'pass'), ctl }, enc, f => send('event', { type: 'exportProgress', value: 0.55 + f * 0.45 }));
         }
+        out = await Partial.finish(out, dst);
         log.info(`Advanced editor: export za ${((Date.now() - tExp) / 1000).toFixed(1)} s (${Math.max(0, (Number(p.duration) || 0) - (Number(p.from) || 0)).toFixed(1)} s videa, ${enc.name}${target ? `, ${target} MB` : ''})`);
       } catch (e) {
         // zrušené alebo zlyhané: nedokončený súbor v knižnici nenechávaj
         try { fs.unlinkSync(out); } catch (x) { }
         if (ctl.cancelled) { const c = new Error('Export bol zrušený'); c.cancelled = true; throw c; }
         throw e;
-      } finally { if (curExport === ctl) curExport = null; try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } }
+      } finally { ctl.done(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { } }
       const first = (p.video || [])[0];
       const m = first ? (store.meta()[first.file] || {}) : {};
       store.setMeta(out, { game: m.game, duration: Math.max(0, (Number(p.duration) || 0) - (Number(p.from) || 0)), kind: 'edit' });
@@ -1332,7 +1417,7 @@ async function runAction(type, p = {}) {
       const base = p.path.replace(/\.[^.]+$/, '');
       let out = `${base} (orez).mp4`, k = 2;
       while (fs.existsSync(out)) out = `${base} (orez ${k++}).mp4`;
-      await trim(FFMPEG, p.path, Number(p.a), Number(p.b), out, engine.pickEncoder(store.get()));
+      out = await Partial.writeVia(out, part => trim(FFMPEG, p.path, Number(p.a), Number(p.b), part, engine.pickEncoder(store.get())));
       const m = store.meta()[p.path] || {};
       store.setMeta(out, { game: m.game, duration: Number(p.b) - Number(p.a), kind: 'trim' });
       if (p.replace) { await shell.trashItem(p.path); store.setMeta(p.path, null); fs.renameSync(out, p.path); store.setMeta(p.path, store.meta()[out]); store.setMeta(out, null); out = p.path; }
@@ -1566,8 +1651,10 @@ function createWindow(show) {
   win.on('focus', () => { if (otherRecorders.length) detectRecorders(); });
   win.on('close', e => {
     if (quitting) return;
-    if (!store.get().closeToTray) { quitting = true; return; }
-    e.preventDefault(); win.hide();
+    e.preventDefault();
+    // „Zavrieť do lišty“ vypnuté: krížik appku naozaj ukončí (predtým sa zavrelo len okno a appka bežala ďalej)
+    if (!store.get().closeToTray) { app.quit(); return; }
+    win.hide();
     // skryté okno o minútu úplne zavri: na pozadí ostane len malý hlavný proces (ušetrí ~100 MB RAM)
     clearTimeout(winKill);
     const kill = () => {
@@ -1602,13 +1689,13 @@ function refreshTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Otvoriť LookAtThis', click: () => showWindow() },
     { type: 'separator' },
-    { label: `Uložiť clip (${s.hotkeys.clip})`, enabled: engine.canSave(), click: () => saveClip() },
+    { label: `Uložiť klip (${s.hotkeys.clip})`, enabled: engine.canSave(), click: () => saveClip() },
     { label: rec ? `Zastaviť nahrávanie (${s.hotkeys.record})` : `Nahrávať (${s.hotkeys.record})`, click: toggleRecord },
     { label: 'Replay buffer', type: 'checkbox', checked: s.bufferEnabled, click: m => runAction('setBuffer', { on: m.checked }) },
     { type: 'separator' },
-    { label: 'Otvoriť priečinok s clipmi', click: () => runAction('openFolder') },
+    { label: 'Otvoriť priečinok s klipmi', click: () => runAction('openFolder') },
     { type: 'separator' },
-    ...(U.status().status === 'ready' ? [{ label: `Reštartovať a aktualizovať na ${U.status().version}`, click: () => U.install(() => { quitting = true; }) }, { type: 'separator' }] : []),
+    ...(U.status().status === 'ready' ? [{ label: `Reštartovať a aktualizovať na ${U.status().version}`, click: () => U.install(prepareUpdate) }, { type: 'separator' }] : []),
     { label: 'Ukončiť', click: () => { quitting = true; app.quit(); } }
   ]));
 }
@@ -1618,7 +1705,12 @@ app.on('second-instance', () => showWindow());
 
 app.whenReady().then(async () => {
   const migrated = migrateFromClipIt();
-  store = Store.create(USER, app.getPath('videos'));
+  store = Store.create(USER, app.getPath('videos'), log);
+  // zoznam klipov (hviezdičky) sa stratil: upratovanie by nevedelo, čo je obľúbené → radšej ho vypni
+  if (store.metaLost && Number(store.get().cleanupGB)) {
+    store.set({ cleanupGB: 0 });
+    notify('LookAtThis: upratovanie je vypnuté', 'Zoznam obľúbených klipov sa poškodil. Označ si ich znova a potom upratovanie zapni v Nastaveniach.');
+  }
   // vyčisti zoznam skrývajúcich sa hier od appiek, ktoré hrami nie sú (staršie verzie tam pridali napr. claude.exe a OBS potom bežalo stále)
   { const hg = store.get().hidingGames || [], ok = hg.filter(e => isGameExe(String(e).toLowerCase()));
     if (ok.length !== hg.length) { log.info('OBS most: zo zoznamu skrývajúcich sa hier odstránené ' + hg.filter(e => !ok.includes(e)).join(', ')); store.set({ hidingGames: ok }); } }
@@ -1645,13 +1737,19 @@ app.whenReady().then(async () => {
   // nahrávka rozbehnutá pri páde appky / vypnutí PC: z bezpečnej kópie sa poskladá a dá do knižnice
   engine.settings = engine.settings || s;
   engine.recoverRecordings(s.clipsDir).then(list => {
-    for (const r of list) store.setMeta(r.path, { kind: 'rec', duration: r.seconds });
+    for (const r of list) store.setMeta(r.path, { kind: 'rec', duration: r.seconds, ...(r.game ? { game: r.game } : {}) });
     if (list.length) { invalidateClips(); pushState(); toast('ok', list.length > 1 ? 'Obnovené nahrávky' : 'Nahrávka obnovená', 'Appka sa počas nahrávania zavrela. Nahrávku som poskladal a je v knižnici.'); }
   }).catch(e => log.warn('obnova nahrávok', e.message));
   try { fs.rmSync(EDIT, { recursive: true, force: true }); } catch (e) { }
   // cache editorov ostáva, len sa udrží pod limitom (stopy ~3 GB, proxy si stráži sám ~6 GB)
-  setTimeout(() => { pruneDir(path.join(CACHE, 'tracks'), 3e9); proxies.prune(); }, 20000);
-  engine.on('state', () => pushState());
+  setTimeout(() => {
+    pruneDir(path.join(CACHE, 'tracks'), 3e9); proxies.prune();
+    // nedokončené videá po páde appky (len tie spred tohto spustenia)
+    const n = Partial.sweep([s.clipsDir, ...listFolders().map(f => path.join(s.clipsDir, f))], APP_START);
+    if (n) log.info(`upratané nedokončené videá: ${n}`);
+  }, 20000);
+  setInterval(checkDisk, 20000);
+  engine.on('state', () => { updateAwake(); pushState(); });
   engine.on('track', t => {
     const cur = store.get();
     const tr = cur.tracks.find(x => x.id === t.id);
@@ -1670,7 +1768,7 @@ app.whenReady().then(async () => {
   for (const ev of ['unlock-screen', 'resume', 'user-did-become-active']) powerMonitor.on(ev, () => engine.wake());
   // po spánku sa hodiny obrazu a zvuku rozídu o celý čas spánku → buffer začni nanovo (inak v ňom ostane diera a nesúvislý zvuk)
   powerMonitor.on('resume', () => engine.afterResume());
-  engine.on('stall', () => toast('warn', 'Obraz sa zasekol', 'Snímanie obrazovky na chvíľu prestalo (hra asi zmenila režim zobrazenia). Buffer beží ďalej, clip aj nahrávka si vezmú aj to, čo bolo pred tým.'));
+  engine.on('stall', () => toast('warn', 'Obraz sa zasekol', 'Snímanie obrazovky na chvíľu prestalo (hra asi zmenila režim zobrazenia). Buffer beží ďalej, klip aj nahrávka si vezmú aj to, čo bolo pred tým.'));
   // výpadok oznám raz, nie pri každom pokuse; keď sa buffer rozbehne, daj vedieť tiež
   let bufDown = false;
   engine.on('state', st => {
@@ -1689,7 +1787,7 @@ app.whenReady().then(async () => {
     send: st => { send('event', { type: 'update', status: st }); refreshTray(); },
     notify: v => {
       toast('ok', `Nová verzia ${v} je pripravená`, 'Nainštaluje sa, keď appku ukončíš. Alebo ju reštartuj hneď v Nastavenia → O appke.');
-      if (!win || !win.isVisible()) notify(`LookAtThis ${v} je pripravená`, 'Nainštaluje sa, keď appku ukončíš. Klikni a reštartuj ju hneď.', () => U.install(() => { quitting = true; }));
+      if (!win || !win.isVisible()) notify(`LookAtThis ${v} je pripravená`, 'Nainštaluje sa, keď appku ukončíš. Klikni a reštartuj ju hneď.', () => U.install(prepareUpdate));
     }
   });
   scheduleCleanup(90e3); setInterval(() => scheduleCleanup(0), 3600e3);
@@ -1739,16 +1837,56 @@ ipcMain.on('drag', (e, file) => {
 ipcMain.on('log', (e, { level, msg }) => log[level] ? log[level]('[okno] ' + msg) : null);
 
 app.on('window-all-closed', e => { /* beží ďalej v lište */ });
-app.on('before-quit', async e => {
+/* ---------- ukončenie ----------
+   Electron nečaká na async obsluhu: keď sa before-quit nezastaví hneď (preventDefault pred prvým await), appka skončí
+   uprostred ukladania. Preto ukončenie vždy zastavíme, všetko v pokoji uložíme a až potom ho spustíme znova. */
+let quitDone = false, quitRun = null;
+function prepareQuit() {
+  if (!quitRun) quitRun = doQuit().catch(e => { log.error('ukončenie', e); return true; }).then(ok => { if (!ok) { quitRun = null; quitting = false; } return ok; });
+  return quitRun;
+}
+async function prepareUpdate() { const ok = await prepareQuit(); if (ok) quitDone = true; return ok; }
+/* beží export alebo je v simple editore neuložený strih → opýtaj sa */
+async function confirmQuit() {
+  let dirty = false;
+  if (win && !win.isDestroyed()) {
+    try { dirty = !!await Promise.race([win.webContents.executeJavaScript("typeof Player !== 'undefined' && Player.dirty ? Player.dirty() : false"), sleep(1500)]); } catch (e) { }
+  }
+  if (!tasks.size && !dirty) return true;
+  const o = {
+    type: 'question', buttons: ['Ukončiť', 'Zostať'], defaultId: 1, cancelId: 1, noLink: true, title: 'LookAtThis', message: 'Naozaj ukončiť LookAtThis?',
+    detail: [tasks.size ? 'Práve sa vyrába video. Keď appku ukončíš, export sa zruší.' : '', dirty ? 'V editore máš neuložený strih, úpravy sa stratia.' : ''].filter(Boolean).join('\n')
+  };
+  if (dirty) showWindow();
+  const r = win && !win.isDestroyed() && win.isVisible() ? await dialog.showMessageBox(win, o) : await dialog.showMessageBox(o);
+  return r.response === 0;
+}
+async function doQuit() {
+  if (!await confirmQuit()) return false;
   quitting = true;
-  try { if (obs) await obs.quit(); } catch (err) { }
-  if (engine && (engine.proc || engine.helpers.length || engine.recording)) {
-    e.preventDefault();
-    try { if (engine.recording) await engine.stopRecording(store.get().clipsDir); } catch (err) { }
-    await engine.stop();
-    engine.removeOld();
-    store.flush();
-    app.exit(0);
-  } else if (store) store.flush();
+  if (!engine) return true;
+  engine.closing = true;
+  // každý krok zvlášť, nech chyba v jednom nezabráni ostatným; nahrávka nemá časový limit (dlhá sa skladá dlhšie)
+  const step = async (name, fn, limit) => { try { await (limit ? Promise.race([fn(), sleep(limit)]) : fn()); } catch (e) { log.warn('ukončenie: ' + name, e.message); } };
+  for (const c of tasks) c.cancel();
+  await step('exporty', () => Promise.all([...tasks].map(c => c.finished)), 8000);
+  await step('clip', async () => { if (savingP) await savingP; }, 90000);
+  await step('nahrávka', async () => {
+    if (recJob) await recJob;
+    if (!engine.recording) return;
+    const since = engine.recording.since;
+    showOverlay({ kind: 'saving', title: 'Ukladám nahrávku', sub: 'potom sa LookAtThis ukončí', ms: 600000 });
+    const r = await engine.stopRecording(store.get().clipsDir);
+    if (r) { recMeta(r, since); log.info('nahrávka uložená pri ukončení: ' + r.path); }
+  });
+  await step('OBS', async () => { if (obs) await obs.quit(); }, 15000);
+  await step('buffer', async () => { await engine.stop(); engine.removeOld(); });
+  store.flush();
+  return true;
+}
+app.on('before-quit', e => {
+  if (quitDone) { quitting = true; return; }
+  e.preventDefault();
+  prepareQuit().then(ok => { if (ok) { quitDone = true; app.quit(); } });
 });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); stopKeys(); stopAdminKeys(); });

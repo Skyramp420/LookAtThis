@@ -75,11 +75,18 @@ async function check() {
   return status();
 }
 
-/* reštart a inštalácia; onBefore v main.js nastaví, že appka naozaj končí (nie len do lišty) */
-function install(onBefore) {
-  if (!au || state.status !== 'ready') return false;
-  if (onBefore) onBefore();
-  setImmediate(() => au.quitAndInstall(true, true));
+/* reštart a inštalácia. Inštalátor bežiacu appku po chvíli zabije, preto prepare() najprv uloží nahrávku a všetko zastaví.
+   Vráti false = používateľ si to rozmyslel. */
+let installing = false;
+function install(prepare) {
+  if (!au || state.status !== 'ready' || installing) return false;
+  installing = true;
+  Promise.resolve(prepare ? prepare() : true).then(ok => {
+    if (!ok) { installing = false; return; }
+    au.quitAndInstall(true, true);
+    // inštalátor sa nespustil: buffer už stojí, tak appku aspoň normálne reštartuj
+    setTimeout(() => { log.warn('update: inštalátor sa nespustil, reštartujem appku'); app.relaunch(); app.quit(); }, 20000);
+  }).catch(e => { installing = false; log.warn('update: ' + e.message); });
   return true;
 }
 
