@@ -18,7 +18,7 @@
     discord: { c: '#bf5af2', ic: '<svg viewBox="0 0 20 20"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h7A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H9l-4 3.5V13A2.5 2.5 0 0 1 4 10.5z" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>', hint: 'Hlasový chat (Discord alebo iná appka) zvlášť, aby si ho mohol stlmiť pri strihu.' },
     mic: { c: '#30d158', ic: '<svg viewBox="0 0 20 20"><rect x="7.5" y="2.5" width="5" height="9.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>', hint: 'Tvoj mikrofón vo vlastnej stope.' }
   };
-  const VIEWS = { clips: ['Klipy', ''], projects: ['Projekty', 'Montáže z advanced editora. Ukladajú sa samé pri každej úprave.'], player: ['Prehrávač', 'Hocijaké video so všetkými zvukovými stopami. Súbory ostávajú tam, kde sú.'], audio: ['Zvuk', 'Každá stopa ide do clipu zvlášť. Zariadenia hľadám podľa ID, nie podľa poradia.'], settings: ['Nastavenia', 'Prispôsob si appku. Hocičo nájdeš cez hľadanie vľavo.'] };
+  const VIEWS = { clips: ['Klipy', ''], projects: ['Projekty', 'Montáže z advanced editora. Ukladajú sa samé pri každej úprave.'], player: ['Prehrávač', 'Hocijaké video so všetkými zvukovými stopami. Súbory ostávajú tam, kde sú.'], audio: ['Zvuk', 'Každý zvuk ide do klipu vo vlastnej stope.'], settings: ['Nastavenia', 'Prispôsob si appku. Hocičo nájdeš cez hľadanie vľavo.'] };
 
   /* ---------- vzhľad ---------- */
   const mq = matchMedia('(prefers-color-scheme: dark)');
@@ -76,11 +76,11 @@
     chip('#hkRec', s.hotkeys.record || 'Nastaviť');
     $('#hkShortRow').hidden = !s.hotkeys.short; chip('#hkShort', s.hotkeys.short || '');
     $('#hkMarkRow').hidden = !s.hotkeys.mark; chip('#hkMark', s.hotkeys.mark || '');
-    $('#hkShortRow span').textContent = `${s.shortSeconds || 15} s clip`;
+    $('#hkShortRow span').textContent = `${s.shortSeconds || 15} s klip`;
     $('#bufEnc').textContent = e.encoder || '';
     $('#bufState').textContent = rec ? 'Nahrávam' : { on: 'Buffer beží', starting: 'Rozbieham…', waiting: 'Čaká na obrazovku', error: 'Buffer spadol', off: 'Buffer vypnutý' }[e.state] || 'Buffer';
     $('#recBtn').textContent = rec ? 'Zastaviť' : 'Nahrávať';
-    $('#clipBtn').disabled = e.state !== 'on';
+    $('#clipBtn').disabled = !e.canSave; // aj počas reštartu bufferu sa dá uložiť to, čo bolo pred ním (rovnako ako skratkou)
     const game = e.tracks.game && e.tracks.game.status === 'bound' ? e.tracks.game.name.replace(/\.exe$/i, '') : '';
     if (rec) { $('#recWhat').textContent = game ? `Nahrávam · ${game}` : 'Nahrávam obrazovku'; $('#recSub').textContent = `Zastavíš cez ${s.hotkeys.record}`; }
     else if (e.state === 'on') { $('#recWhat').textContent = game ? `Pripravený · ${game}` : 'Replay buffer beží'; $('#recSub').textContent = `${s.hotkeys.clip} uloží posledných ${dur(s.bufferSeconds)}`; }
@@ -215,7 +215,7 @@
     e.stopPropagation();
     const cur = S.settings.bufferSeconds;
     UI.menu(e.currentTarget, [{ head: 'Uložiť posledných' }, ...BUF_LENS.map(x => ({ label: x.l, v: x.v, checked: x.v === cur, sub: x.v === 600 ? 'viac miesta na disku' : '' }))], it => {
-      save({ bufferSeconds: it.v }).then(() => { if (S) updateLive({ buffered: S.engine.buffered || 0, recording: 0 }); toast('ok', 'Dĺžka clipu', `Skratka uloží posledných ${it.label}`); });
+      save({ bufferSeconds: it.v }).then(() => { if (S) updateLive({ buffered: S.engine.buffered || 0, recording: 0 }); toast('ok', 'Dĺžka klipu', `Skratka uloží posledných ${it.label}`); });
     });
   });
   $('#bufToggle').addEventListener('change', e => api.action('setBuffer', { on: e.target.checked }));
@@ -347,7 +347,7 @@
     const searching = !isEmptyQ(pq);
     // hľadanie ide cez všetky priečinky, inak len aktuálny priečinok
     let list = (searching ? S.clips : here()).filter(c => {
-      // Clipy = surové z buffra, Upravené = všetko, čo prešlo editorom alebo zmenšením
+      // Klipy = surové z buffra, Upravené = všetko, čo prešlo editorom alebo zmenšením
       if (filter === 'cut') filter = 'edited';
       const edited = ['cut', 'edit', 'trim', 'small'].includes(c.kind || '');
       if (filter !== 'all' && (filter === 'clip' ? (edited || c.kind === 'rec') : filter === 'edited' ? !edited : c.kind !== filter)) return false;
@@ -424,9 +424,9 @@
         ${games.map(g => pill(g.key, g.key, g.count, avatar(g.key, g.thumb), `${g.key} · ${g.count} · ${dur(g.secs)} · pravý klik = premenovať`)).join('')}
         ${noneN && games.length ? pill('__none', 'Bez hry', noneN, '<i class="gav none">?</i>') : ''}
       </div>
-      <div class="tools">
-        <label class="search qbox">${I.search}<input id="q" placeholder="Hľadať názov, hru, dátum…  (Ctrl+F)" value="${esc(query)}" spellcheck="false" autocomplete="off"><button class="qx" id="qx" aria-label="Vymazať"${query ? '' : ' hidden'}>${I.x}</button></label>
-        ${seg('filter', [{ v: 'all', l: 'Všetko' }, { v: 'clip', l: 'Clipy' }, { v: 'rec', l: 'Nahrávky' }, { v: 'edited', l: 'Upravené' }], filter === 'cut' ? 'edited' : filter)}
+      <div class="tools lib">
+        <label class="search qbox">${I.search}<input id="q" placeholder="Hľadať klipy…" title="Hľadá v názve, hre, type aj dátume (Ctrl+F)" value="${esc(query)}" spellcheck="false" autocomplete="off"><button class="qx" id="qx" aria-label="Vymazať"${query ? '' : ' hidden'}>${I.x}</button></label>
+        ${seg('filter', [{ v: 'all', l: 'Všetko' }, { v: 'clip', l: 'Klipy' }, { v: 'rec', l: 'Nahrávky' }, { v: 'edited', l: 'Upravené' }], filter === 'cut' ? 'edited' : filter)}
         <button class="btn date-chip${dateR ? ' on' : ''}" id="dateBtn" title="Vybrať dátum alebo rozsah dátumov">${I.cal}<span>${dateR ? esc(Cal.label(dateR)) : 'Dátum'}</span>${dateR ? `<i class="dx" id="dateX" title="Zrušiť">${I.x}</i>` : ''}</button>
         <span class="grow"></span>
         ${pb(SORTS[sortBy], () => Object.entries(SORTS).map(([v, l]) => ({ label: l, v, checked: v === sortBy })), it => { sortBy = it.v; LS.set('sort', sortBy); renderClips(); }, 'title="Zoradiť"')}
@@ -480,7 +480,7 @@
       if (c.thumb && ph) {
         const img = document.createElement('img'); img.src = fileUrl(c.thumb); img.alt = ''; img.loading = 'lazy'; img.draggable = false; img.className = 'fadein';
         ph.replaceWith(img);
-      }
+      } else if (ph && c.bad !== ph.classList.contains('bad')) ph.outerHTML = phHtml(c);
       // dĺžka sa zistí spolu s náhľadom → len dopíš štítok
       if (c.duration && !el.querySelector('.thumb .dur')) el.querySelector('.thumb').insertAdjacentHTML('beforeend', `<span class="dur">${dur(c.duration)}</span>`);
     });
@@ -527,6 +527,8 @@
     updPicked();
   }
 
+  /* miesto náhľadu, kým nie je hotový; pri poškodenom súbore povedz, čo s ním je */
+  const phHtml = c => c.bad ? `<div class="ph bad" title="Video sa nedá prečítať. Asi sa neukladalo do konca, môžeš ho vymazať.">${I.film}<span>Poškodené video</span></div>` : `<div class="ph">${I.film}</div>`;
   function card(c, i, words) {
     const isNew = !firstRender && !seenClips.has(c.path);
     seenClips.add(c.path);
@@ -537,7 +539,7 @@
       <div class="thumb">
         <button class="pick" aria-label="Vybrať" title="Vybrať (Ctrl + klik)">${PICK}</button>
         <button class="fav" aria-label="Obľúbené" title="${c.fav ? 'Odobrať z obľúbených' : 'Pridať do obľúbených'}">${STAR}</button>
-        ${c.thumb ? `<img src="${esc(fileUrl(c.thumb))}" alt="" loading="lazy" draggable="false">` : `<div class="ph">${I.film}</div>`}
+        ${c.thumb ? `<img src="${esc(fileUrl(c.thumb))}" alt="" loading="lazy" draggable="false">` : phHtml(c)}
         ${kind}${c.duration ? `<span class="dur">${dur(c.duration)}</span>` : ''}
         <div class="play"><i>${I.play}</i></div>
       </div>
@@ -893,7 +895,7 @@
   }
   async function renameGame(g) {
     if (!g) return;
-    const r = await askText('Premenovať hru', `Takto sa bude <b>${esc(g.key)}</b> volať v knižnici aj v názvoch nových clipov.`, g.key, 'Názov hry');
+    const r = await askText('Premenovať hru', `Takto sa bude <b>${esc(g.key)}</b> volať v knižnici aj v názvoch nových klipov.`, g.key, 'Názov hry');
     if (!r || !r.value) return;
     const names = { ...(S.settings.gameNames || {}) };
     for (const raw of g.raws) { const k = String(raw).replace(/\.exe$/i, ''); if (r.value === k) delete names[k]; else names[k] = r.value; }
@@ -1311,7 +1313,7 @@
         if (t.kind === 'foreground') src += `<div class="hint">Berie appku na celú obrazovku alebo borderless. Výnimky a vlastné hry nastavíš v Nastaveniach.</div>`;
       }
       return `<div class="track${t.on ? '' : ' off'}" data-track="${t.id}" style="--c:${L.c}">
-        <div class="track-head"><div class="track-ic">${L.ic}</div><h3>${esc(t.name)}</h3>${num ? `<span class="num">stopa ${num + (s.mixTrack && hasMix() ? 1 : 0)}</span>` : ''}
+        <div class="track-head"><div class="track-ic">${L.ic}</div><h3>${esc(t.name)}</h3>${num ? `<span class="num">stopa ${num + (s.mixTrack && mixParts().length ? 1 : 0)}</span>` : ''}
           <label class="toggle"><input type="checkbox" data-on ${t.on ? 'checked' : ''}></label></div>
         <div class="meter" data-meter="${t.id}">${'<i></i>'.repeat(32)}</div>
         ${statusLine(t, live)}
@@ -1327,7 +1329,7 @@
       <div class="grow"><b>Hra a chat naplno</b><span>Nahrajú sa v plnej hlasitosti, aj keď si ich pri hraní stíšiš v mixéri hlasitosti Windowsu. Úplne stlmenú appku (0 % alebo stlmiť) nahrať nejde, v zvuku vtedy nič nie je.</span></div>
       <label class="toggle"><input type="checkbox" id="fullVolume" ${s.fullVolume !== false ? 'checked' : ''}></label></div></div>
     <div class="box" style="margin-top:14px"><div class="row">
-      <div class="grow"><b>Stopa 1 = mix ${voiceApp() ? 'systému, chatu a mikrofónu' : 'systému a mikrofónu'}</b><span>Prehrávače a Discord hrajú len prvú stopu. Takto v nej budeš počuť všetko, ostatné stopy ostanú zvlášť na strih.</span></div>
+      <div class="grow"><b>Stopa 1 = ${mixLabel()}</b><span>Prehrávače a Discord hrajú len prvú stopu. Takto v nej budeš počuť všetko, ostatné stopy ostanú zvlášť na strih.${mixParts().length ? '' : ' Teraz ho netreba, všetko je už v prvej stope.'}</span></div>
       <label class="toggle"><input type="checkbox" id="mixTrack" ${s.mixTrack ? 'checked' : ''}></label></div></div>`;
     $$('[data-on]', root).forEach(cb => cb.addEventListener('change', () => setTrack(cb.closest('[data-track]').dataset.track, { on: cb.checked })));
     $$('[data-refresh]', root).forEach(b => b.addEventListener('click', async () => { b.disabled = true; await api.action('refreshDevices'); b.disabled = false; toast('ok', 'Načítané', `${S.devices.render.length} výstupov, ${S.devices.capture.length} vstupov, ${S.sessions.length} appiek so zvukom`); }));
@@ -1452,7 +1454,12 @@
       : `${esc(app)} bude aj v tejto stope.`}${mixer ? ` <em>Máš ${esc(mixer.name.split(/[(\-]/)[0].trim())}: ak je zvuk v tejto stope dvakrát, toto vypni.</em>` : ''}</small></span>
       <span class="toggle sm"><input type="checkbox" id="sysNoVoice" ${on ? 'checked' : ''}></span></label>`;
   }
-  function hasMix() { const on = S.settings.tracks.filter(t => t.on).map(t => t.id); return on.includes('system') && on.includes('mic'); }
+  /* ktoré stopy idú do mixu v stope 1 (rovnaké pravidlá ako pri skladaní klipu) */
+  function mixParts() { return Mix.mixIds(S.settings.tracks.filter(t => t.on).map(t => t.id), !!voiceApp()); }
+  function mixLabel() {
+    const w = mixParts().map(id => ({ system: 'systému', game: 'hry', discord: 'chatu', mic: 'mikrofónu' }[id]));
+    return w.length ? 'mix ' + (w.length > 1 ? w.slice(0, -1).join(', ') + ' a ' + w[w.length - 1] : w[0]) : 'mix';
+  }
   async function pickApp(t, it) {
     if (it.v === '__fg') return setTrack(t.id, { kind: 'foreground' });
     if (it.v === '__custom') {
@@ -1553,7 +1560,7 @@
     wrench: SI('<path d="M12.3 4.2a3.9 3.9 0 0 0-4.6 5L3.4 13.5a1.6 1.6 0 0 0 2.3 2.3l4.3-4.3a3.9 3.9 0 0 0 5-4.6l-2.3 2.3-1.9-.5-.5-1.9z"/>'),
   };
   const SET_CATS = [
-    { id: 'clip', label: 'Clipy', ic: IC.rec },
+    { id: 'clip', label: 'Klipy', ic: IC.rec },
     { id: 'keys', label: 'Skratky', ic: IC.keys },
     { id: 'video', label: 'Video', ic: IC.video },
     { id: 'perf', label: 'Výkon', ic: IC.gauge },
@@ -1702,14 +1709,14 @@
       <div class="set-main">
         ${setCard('clip', 'rec', 'Nahrávanie na pozadí', 'Čo sa drží v pamäti a koľko sa uloží po skratke.',
         `${row('Replay buffer', 'Beží na pozadí a drží posledné sekundy obrazovky.', toggle('bufferEnabled', s.bufferEnabled))}
-        ${row('Dĺžka clipu', 'Koľko sa uloží po stlačení skratky.', seg('bufferSeconds', [15, 30, 60, 120, 180, 300, 600].map(v => ({ v, l: v < 60 ? v + ' s' : v / 60 + ' min' })), s.bufferSeconds))}`)}
-        ${setCard('clip', 'folder', 'Ukladanie', 'Kam sa clipy ukladajú a kedy sa najstaršie upratú.',
+        ${row('Dĺžka klipu', 'Koľko sa uloží po stlačení skratky.', seg('bufferSeconds', [15, 30, 60, 120, 180, 300, 600].map(v => ({ v, l: v < 60 ? v + ' s' : v / 60 + ' min' })), s.bufferSeconds))}`)}
+        ${setCard('clip', 'folder', 'Ukladanie', 'Kam sa klipy ukladajú a kedy sa najstaršie upratú.',
         `${row('Upratovanie', `Keď klipy zaberú viac, najstaršie pôjdu do Koša. Obľúbené a klipy v priečinkoch sa nikdy nemažú. Teraz zaberajú ${esc(size(S.clips.reduce((a, c) => a + c.size, 0)))}.`, seg('cleanupGB', [{ v: 0, l: 'Vypnuté' }, { v: 20, l: '20 GB' }, { v: 50, l: '50 GB' }, { v: 100, l: '100 GB' }, { v: 200, l: '200 GB' }], s.cleanupGB || 0))}
         ${row('Priečinok', `<span class="path">${esc(s.clipsDir)}</span>`, `<button class="btn" id="pickDir">${I.folder}<span>Zmeniť</span></button>`)}`)}
 
         ${setCard('keys', 'keys', 'Skratky', 'Fungujú aj v hre. Klikni na skratku a stlač novú kombináciu.',
-        `${row('Uložiť clip', S.hotkeyErrors.includes('clip') ? '<span style="color:var(--rec)">Túto skratku už používa iná appka.</span>' : 'Funguje aj v hre na celú obrazovku.', `<button class="hk${S.hotkeyErrors.includes('clip') ? ' bad' : ''}" data-hk="clip">${esc(s.hotkeys.clip || 'Nastaviť')}</button>`)}
-        ${row('Krátky clip', S.hotkeyErrors.includes('short') ? '<span style="color:var(--rec)">Túto skratku už používa iná appka.</span>' : 'Druhá skratka, ktorá uloží len posledných pár sekúnd. Backspace ju zruší.', `${seg('shortSeconds', [10, 15, 20, 30].map(v => ({ v, l: v + ' s' })), s.shortSeconds || 15)}<button class="hk${S.hotkeyErrors.includes('short') ? ' bad' : ''}" data-hk="short">${esc(s.hotkeys.short || 'Nastaviť')}</button>`)}
+        `${row('Uložiť klip', S.hotkeyErrors.includes('clip') ? '<span style="color:var(--rec)">Túto skratku už používa iná appka.</span>' : 'Funguje aj v hre na celú obrazovku.', `<button class="hk${S.hotkeyErrors.includes('clip') ? ' bad' : ''}" data-hk="clip">${esc(s.hotkeys.clip || 'Nastaviť')}</button>`)}
+        ${row('Krátky klip', S.hotkeyErrors.includes('short') ? '<span style="color:var(--rec)">Túto skratku už používa iná appka.</span>' : 'Druhá skratka, ktorá uloží len posledných pár sekúnd. Backspace ju zruší.', `${seg('shortSeconds', [10, 15, 20, 30].map(v => ({ v, l: v + ' s' })), s.shortSeconds || 15)}<button class="hk${S.hotkeyErrors.includes('short') ? ' bad' : ''}" data-hk="short">${esc(s.hotkeys.short || 'Nastaviť')}</button>`)}
         ${row('Spustiť / zastaviť nahrávanie', S.hotkeyErrors.includes('record') ? '<span style="color:var(--rec)">Túto skratku už používa iná appka.</span>' : '', `<button class="hk${S.hotkeyErrors.includes('record') ? ' bad' : ''}" data-hk="record">${esc(s.hotkeys.record || 'Nastaviť')}</button>`)}
         ${row('Značka', S.hotkeyErrors.includes('mark') ? '<span style="color:var(--rec)">Túto skratku už používa iná appka.</span>' : 'Označí zaujímavý moment počas hrania alebo nahrávania. V simple editore naň skočíš klávesou M, v advanced editore šípkami hore a dole.', `<button class="hk${S.hotkeyErrors.includes('mark') ? ' bad' : ''}" data-hk="mark">${esc(s.hotkeys.mark || 'Nastaviť')}</button>`)}`)}
         ${setCard('keys', 'shield', 'Zachytávanie kláves', 'Ak by ti skratka v nejakej hre nešla.',
@@ -1739,7 +1746,7 @@
         obsStatusRow() + `
         ${row('Nahrávať cez OBS', 'Valorant a niektoré hry zakážu snímanie obrazovky (vo videu je potom len plocha). Keď je toto zapnuté, LookAtThis spustí s takou hrou na pozadí OBS (skrytý v tray). Kým sa hra skrýva, obraz do klipu dodá OBS a zvuk ostane z LookAtThis so všetkými stopami, zosynchronizovaný. Keď hru vypneš, OBS sa samo zavrie. Vyžaduje nainštalovaný OBS a tvoje vlastné OBS musí byť zavreté.', toggle('obsBridge', !!s.obsBridge))}`)}
 
-        ${setCard('games', 'pad', 'Nájdené hry', 'Podľa nich dostanú clipy názov a ikonku.',
+        ${setCard('games', 'pad', 'Nájdené hry', 'Podľa nich dostanú klipy názov a ikonku.',
         `${row('Nainštalované hry', S.scanningGames ? 'Hľadám v Steame, Epicu, GOG, Ubisofte, Xboxe, Riote a Minecrafte…' : `${(S.installed || []).length} nájdených. Stopa Hra ich spozná aj v okne a klipy dostanú ich názov a ikonku.`, `<button class="btn" id="scanG"${S.scanningGames ? ' disabled' : ''}>${I.refresh}<span>${S.scanningGames ? 'Hľadám…' : 'Hľadať znova'}</span></button>`)}
         ${(S.installed || []).length ? `<div class="inst">${S.installed.map(g => `<span class="inst-g" title="${esc(g.name)} · ${esc(g.source)} · ${esc((g.exes || []).join(', '))}">${avatar(g.name, null, 'sm')}${esc(g.name)}</span>`).join('')}</div>` : ''}`)}
         ${setCard('games', 'target', 'Rozpoznávanie hier', 'Čo sa má brať ako hra a čo nie.',
@@ -1749,12 +1756,12 @@
         ${row('Nikdy nebrať ako hru', 'Discord, prehliadač na celú obrazovku a podobne.', `<button class="btn ghost small" id="resetEx">Predvolené</button>`)}
         ${chipList('exclude', s.exclude || [])}`)}
 
-        ${setCard('overlay', 'bell', 'Overlay', 'Ukáže sa v rohu obrazovky pri ukladaní a po uložení clipu.',
-        `${row('Overlay po uložení clipu', 'V rohu obrazovky sa na chvíľu ukáže oko alebo klapka. Vidno ho nad hrou v okne alebo v borderless režime, nie v exkluzívnom fullscreene.', `<button class="btn small ghost" id="ovTest">Ukážka</button>${toggle('overlay', s.overlay !== false)}`)}
+        ${setCard('overlay', 'bell', 'Overlay', 'Ukáže sa v rohu obrazovky pri ukladaní a po uložení klipu.',
+        `${row('Overlay po uložení klipu', 'V rohu obrazovky sa na chvíľu ukáže oko alebo klapka. Vidno ho nad hrou v okne alebo v borderless režime, nie v exkluzívnom fullscreene.', `<button class="btn small ghost" id="ovTest">Ukážka</button>${toggle('overlay', s.overlay !== false)}`)}
         ${s.overlay !== false ? row('Animácia', '', seg('overlayStyle', [{ v: 'eye', l: 'Oko' }, { v: 'clap', l: 'Klapka' }], s.overlayStyle || 'eye')) : ''}
         ${s.overlay !== false ? row('Roh obrazovky', '', seg('overlayCorner', [{ v: 'tl', l: '↖ Vľavo hore' }, { v: 'tr', l: 'Vpravo hore ↗' }, { v: 'bl', l: '↙ Vľavo dole' }, { v: 'br', l: 'Vpravo dole ↘' }], s.overlayCorner || 'tr')) : ''}`)}
         ${setCard('overlay', 'speaker', 'Zvuk', 'Počuť ho aj v hre.',
-        `${row('Zvuk po uložení clipu', 'Počuť ho aj v hre.', toggle('sounds', s.sounds))}
+        `${row('Zvuk po uložení klipu', 'Počuť ho aj v hre.', toggle('sounds', s.sounds))}
         ${s.sounds ? `<div class="snd-grid">${UI.SOUNDS.map(x => `<button class="snd${(s.clipSound || 'beep') === x.id ? ' on' : ''}" data-snd="${x.id}">${x.id === 'none' ? '' : '<i>▶</i>'}${esc(x.label)}</button>`).join('')}</div>
         ${row('Hlasitosť zvuku', '', `<input type="range" id="sndVol" min="0" max="100" value="${Math.round((s.soundVolume ?? 0.6) * 100)}" style="--p:${Math.round((s.soundVolume ?? 0.6) * 100)}%;width:180px">`)}` : ''}`)}
 
@@ -1765,7 +1772,7 @@
         ${setCard('system', 'power', 'Windows', 'Ako sa appka správa so systémom.',
         `${row('Spustiť s Windowsom', 'Skryto v lište vedľa hodín, buffer beží hneď po zapnutí PC.', toggle('launchAtLogin', s.launchAtLogin))}
         ${row('Zavrieť do lišty', 'Krížik okno len skryje, buffer beží ďalej.', toggle('closeToTray', s.closeToTray))}
-        ${row('Notifikácie Windowsu', s.overlay !== false ? 'Pri uložení clipu stačí overlay, notifikácia príde len pri chybe.' : 'Keď sa clip uloží a okno nie je vpredu, aj pri chybe.', toggle('notify', s.notify))}`)}
+        ${row('Notifikácie Windowsu', s.overlay !== false ? 'Pri uložení klipu stačí overlay, notifikácia príde len pri chybe.' : 'Keď sa klip uloží a okno nie je vpredu, aj pri chybe.', toggle('notify', s.notify))}`)}
 
         ${setCard('about', 'info', 'LookAtThis', 'Verzia, aktualizácie a novinky.',
         `${row('LookAtThis ' + esc(S.version), updDesc(), updBtn())}
@@ -1943,7 +1950,7 @@
     if (window.__compressProg) window.__compressProg(ev);
     if (window.__sdrProg) window.__sdrProg(ev);
     if (ev.type === 'toast') toast(ev.kind, ev.title, ev.body, ev.path ? { action: { label: 'Prehrať', run: () => { const c = S.clips.find(x => x.path === ev.path); if (c) openEditor([c]); } } } : {});
-    if (ev.type === 'saving') { const b = $('#clipBtn'); b.classList.toggle('busy', !!ev.on); b.querySelector('span').textContent = ev.on ? 'Ukladám…' : 'Uložiť clip'; }
+    if (ev.type === 'saving') { const b = $('#clipBtn'); b.classList.toggle('busy', !!ev.on); b.querySelector('span').textContent = ev.on ? 'Ukladám…' : 'Uložiť klip'; }
     if (ev.type === 'sound' && ev.name === 'saved') { eyeAnim('wink'); window.dispatchEvent(new Event('lat-saved')); }
     // zvuky hrá hlavný proces cez overlay (fungujú aj so zatvoreným oknom), okno len žmurkne
     if (ev.type === 'update') { S.update = ev.status; renderUpdPill(); if (view === 'settings' && !busy()) renderSettings(); }
@@ -1953,7 +1960,7 @@
   });
   window.addEventListener('resize', () => { moveInd(); placeThumbs(document); });
 
-  /* oko v logu: pozerá za kurzorom, občas žmurkne, pri uložení clipu žmurkne na teba */
+  /* oko v logu: pozerá za kurzorom, občas žmurkne, pri uložení klipu žmurkne na teba */
   const brandEye = $('#brandEye'), brandIris = $('#brandIris'), eyeLid = brandEye && brandEye.querySelector('.be-eye');
   let eyeRaf = 0, lastMove = 0;
   document.addEventListener('mousemove', e => {

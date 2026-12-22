@@ -28,6 +28,9 @@ jobs:
         shell: bash
         run: for f in src/main/*.js src/renderer/*.js src/shared/*.js src/preload.js; do node --check "$f" || exit 1; done
 
+      - name: Testy
+        run: npm test
+
       - name: Pomocník pre zvuk je na mieste
         shell: bash
         run: for f in fxaudio fxkeys; do test -s native/$f.exe || { echo "Chýba native/$f.exe"; exit 1; }; done; grep -q "native/fxkeys.exe" package.json || { echo "fxkeys.exe nie je v build.files"; exit 1; }
@@ -43,7 +46,10 @@ jobs:
         shell: bash
         run: |
           V="v$(node -p "require('./package.json').version")"
-          if git ls-remote --exit-code --tags origin "refs/tags/$V" >/dev/null; then echo "Značka $V už existuje"; else git tag "$V" && git push origin "refs/tags/$V"; fi
+          OLD="$(git ls-remote --tags origin "refs/tags/$V" "refs/tags/$V^{}" | tail -1 | cut -f1)"
+          if [ -z "$OLD" ]; then git tag "$V" && git push origin "refs/tags/$V"
+          elif [ "$OLD" = "$(git rev-parse HEAD)" ]; then echo "Značka $V už existuje"
+          else echo "::error::Verzia $V už bola vydaná z iného commitu. Zvýš \"version\" v package.json a spusti to znova."; exit 1; fi
 
       - name: Vytvor vydanie vopred
         # electron-builder nahráva súbory paralelne a bez hotového vydania ich vytvorí viac (duplicitné vydania, updater nenájde latest.yml)

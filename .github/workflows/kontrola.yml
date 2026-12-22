@@ -1,0 +1,30 @@
+# Pri každom pushnutí a pull requeste: kontrola kódu a testy (nič sa nevydáva).
+name: Kontrola
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testy:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Kontrola kódu
+        shell: bash
+        run: for f in src/main/*.js src/renderer/*.js src/shared/*.js src/preload.js; do node --check "$f" || exit 1; done
+
+      - name: Testy
+        run: npm test

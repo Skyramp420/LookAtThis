@@ -1,6 +1,19 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.4', items: [
+      'Opravené (dôležité): jedno poškodené video alebo klip kratší ako sekunda v knižnici spôsobili, že appka na pozadí stále dokola skúšala vyrobiť náhľad a zbytočne zaťažovala procesor. Poškodené video teraz v knižnici označí.',
+      'Opravené (dôležité): keď si appku ukončil alebo aktualizoval počas nahrávania, nahrávka sa nestihla uložiť. Appka teraz počká, kým je uložená.',
+      'Keď appku ukončíš počas exportu alebo s neuloženým strihom, najprv sa opýta. Nedokončené exporty už v knižnici neostávajú.',
+      'Prvá stopa (mix) obsahuje všetko aj s vypnutým mikrofónom. Predtým v nej vtedy chýbal Discord.',
+      'Nastavenia zmenené počas nahrávania sa použijú hneď po zastavení nahrávky. Zmena HDR a vlastného dátového toku sa prejaví hneď.',
+      'Stráženie miesta na disku: appka upozorní, keď miesto dochádza, a dlhú nahrávku včas zastaví a uloží.',
+      'PC počas nahrávania a exportu nezaspí.',
+      'Zoznam klipov (hviezdičky, hry, značky) a nastavenia majú zálohu pre prípad, že sa súbor poškodí.',
+      'Prehrávač zvládne aj filmy s desiatkami titulkov (predtým v nich nenašiel zvuk).',
+      'Dvojklik na Zastaviť už neuloží nahrávku dvakrát. Tlačidlo Uložiť klip funguje aj počas reštartu buffera, rovnako ako skratka.',
+      'Keď je „Zavrieť do lišty“ vypnuté, krížik appku naozaj ukončí.'
+    ] },
     { v: '1.2.3', items: [
       'Buffer sa už nikdy nevzdá: keď spadne alebo sa zasekne, appka ho skúša rozbehnúť dovtedy, kým nejde, a dá ti vedieť.',
       'Keď hra prepne rozlíšenie alebo režim obrazovky, buffer sa vráti za pár sekúnd namiesto vyše desiatich.',
