@@ -690,3 +690,10 @@ body.st-open .titlebar, body.st-open .brand { -webkit-app-region: no-drag; }
 .st-kctl.st-krec { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
 .st-kctl.st-krec .st-kbtn svg { animation: stKpulse 1.6s ease-in-out infinite; }
 @keyframes stKpulse { 50% { opacity: .45; } }
+
+/* lišta prehrávania podľa šírky stredu (nie okna): najprv sa schová to, čo ide aj klávesom alebo kolieskom, nič nepretŕča do panelov */
+.st-stage { container: ststage / inline-size; }
+.st-trans { max-width: 100%; flex: none; }
+@container ststage (max-width: 860px) { .st-trans { gap: 6px; } .st-zc #stZo, .st-zc #stZi { display: none; } .st .st-trans .vol .vol-r { width: 48px; } }
+@container ststage (max-width: 720px) { .st-trans { gap: 4px; } .st-trans #stPrev, .st-trans #stNext, .st-trans .st-zc { display: none; } .st .st-trans .vol .vol-r { display: none; } }
+@container ststage (max-width: 540px) { .st-trans #stDur, .st-trans #stFb, .st-trans #stFf { display: none; } }
