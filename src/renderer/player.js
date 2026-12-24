@@ -177,7 +177,7 @@ window.Player = (function () {
         </div>
         <div class="ed-bar">
           <button class="pl-play" id="plPlay" aria-label="Prehrať (medzerník)">${I.play}</button>
-          <span class="pl-time" id="plTime">0:00.00 <i>/ 0:00</i></span>
+          <span class="pl-time" id="plTime"><span><b>0:00.00</b></span><i>/ 0:00</i></span>
           <button class="ed-tb ed-hq${UI.previewFull() ? ' on' : ''}" id="hqBtn" title="Náhľad v plnej kvalite (inak rýchla kópia v 720p). Na uložené video to nemá vplyv."><svg viewBox="0 0 16 16"><rect x="1.8" y="3.5" width="12.4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.6 6.2v3.6M7 6.2v3.6M4.6 8h2.4M9.2 6.2v3.6h1.2a1.8 1.8 0 0 0 0-3.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Plná kvalita</span></button>
           <button class="ed-tb ed-fsb2" id="fsBtn" title="Prehrať na celú obrazovku (F)"><svg viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Celá obrazovka</span></button>
           <button class="ed-tb ed-sdr" id="sdrBtn" hidden title="Toto video je v HDR, preto vyzerá vyblednuto. Vytvorí SDR kópiu s normálnymi farbami (originál ostane) a otvorí ju."><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>HDR → SDR</span></button>
@@ -882,13 +882,18 @@ window.Player = (function () {
       g.globalAlpha = 1;
     }
     const drawWaves = () => { for (const s of segs) { const c = $(`.wv[data-id="${s.id}"]`, m); if (c) drawWave(s, c, parseFloat(c.style.width) || 0); } };
+    const headN = $('#head', m), fadeN = $('#fadeV', m), timeB = $('#plTime b', m), timeI = $('#plTime i', m);
     function layoutHead() {
-      $('#head', m).style.transform = `translateX(${t * pps}px)`;
-      $('#fadeV', m).style.opacity = fadeAt(t);
-      $('#plTime', m).innerHTML = `${durMs(t)} <i>/ ${dur(total())}</i>`;
+      // najprv čítanie polôh, až potom zápis: naopak by prehliadač každú snímku počítal rozloženie dvakrát
+      const scL = playing ? scroller.scrollLeft : 0, scW = playing ? scroller.clientWidth : 0;
+      headN.style.transform = `translateX(${t * pps}px)`;
+      const fo = String(fadeAt(t)); if (fadeN.style.opacity !== fo) fadeN.style.opacity = fo;
+      const a = durMs(t), b = `/ ${dur(total())}`, tn = timeB.firstChild;
+      if (tn.data !== a) { if (tn.data.length !== a.length) timeB.parentElement.style.width = a.length + 'ch'; tn.data = a; }
+      if (timeI.textContent !== b) timeI.textContent = b;
       if (document.fullscreenElement === stage) { $('#fsTime', m).textContent = `${dur(t)} / ${dur(total())}`; $('#fsFill', m).style.width = (total() ? t / total() * 100 : 0) + '%'; }
       // počas prehrávania drž hlavu v zábere
-      if (playing) { const x = t * pps; if (x > scroller.scrollLeft + scroller.clientWidth - 40) scroller.scrollLeft = x - 40; else if (x < scroller.scrollLeft) scroller.scrollLeft = x - 20; }
+      if (playing) { const x = t * pps; if (x > scL + scW - 40) scroller.scrollLeft = x - 40; else if (x < scL) scroller.scrollLeft = x - 20; }
     }
     function updSel() {
       $$('.sg', m).forEach(el => el.classList.toggle('sel', !!selSeg && el.dataset.id === selSeg.id));
@@ -1312,7 +1317,7 @@ window.Player = (function () {
           const prev = meterDisp[k] || 0;
           const shown = pct > prev ? pct : prev * 0.9;
           meterDisp[k] = shown;
-          b.style.width = shown.toFixed(1) + '%';
+          b.style.clipPath = `inset(0 ${(100 - shown).toFixed(1)}% 0 0)`; // orez namiesto šírky: bez prepočtu rozloženia
           b.classList.toggle('hot', db > -3);
         });
       }

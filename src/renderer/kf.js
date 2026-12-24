@@ -15,15 +15,15 @@ window.KF = (function () {
   /* vlastnosti podľa druhu položky: predvolená hodnota, rozsah, zobrazenie */
   const PROPS = {
     video: [
-      { k: 'scale', l: 'Priblíženie', def: 1, min: 0.1, max: 5, step: 0.01, fmt: v => Math.round(v * 100) + ' %' },
-      { k: 'x', l: 'Poloha X', def: 0, min: -1, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
-      { k: 'y', l: 'Poloha Y', def: 0, min: -1, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'scale', l: 'Veľkosť', def: 1, min: 0.1, max: 5, step: 0.01, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'x', l: 'Vodorovne', def: 0, min: -1, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'y', l: 'Zvisle', def: 0, min: -1, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
       { k: 'rot', l: 'Otočenie', def: 0, min: -360, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
       { k: 'speed', l: 'Rýchlosť', def: 1, min: 0.1, max: 4, step: 0.01, fmt: v => v.toFixed(2).replace('.', ',') + '×' }
     ],
     text: [
-      { k: 'x', l: 'Poloha X', def: 0.5, min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
-      { k: 'y', l: 'Poloha Y', def: 0.8, min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'x', l: 'Vodorovne', def: 0.5, min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'y', l: 'Zvisle', def: 0.8, min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
       { k: 'scale', l: 'Veľkosť', def: 1, min: 0.1, max: 5, step: 0.01, fmt: v => Math.round(v * 100) + ' %' },
       { k: 'rot', l: 'Otočenie', def: 0, min: -360, max: 360, step: 1, fmt: v => Math.round(v) + '°' }
     ],

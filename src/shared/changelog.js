@@ -2,6 +2,11 @@
 (function (root) {
   const LOG = [
     { v: '1.2.5', items: [
+      'Advanced editor má prehľadnejší pravý panel: Obraz, Rýchlosť, Farby, Pohyb a Zvuk sú témy hore, naraz vidíš len jednu. Jemné nastavenia sú schované pod „Viac možností“.',
+      'Farby: šesť hotových vzhľadov na jeden klik. Rýchlosť sa dá nastaviť aj presne (0,1× až 4×). Klikni na číslo pri posuvníku a napíš presnú hodnotu.',
+      'Keyframe pridáš na jednom mieste, tlačidlom pri prehrávaní (A). Pri textoch sa objavenie a zmiznutie po výbere hneď prehrá.',
+      'Priblíženie časovej osi a posun kolieskom sú plynulé, bod pod myšou ostáva na mieste. Pri dlhom strihu os menej seká.',
+      'Celá appka menej zaťažuje procesor pri prehrávaní v editore a pri pohybe myšou.',
       'Opravené (dôležité): dlhší strih (nad asi 30 úsekov) alebo klip s pomalým nájazdom a inou dlhšou animáciou sa na Windowse nedal vyexportovať.',
       'Opravené (dôležité): po prenesení klipu do advanced editora boli všetky zvukové stopy stlmené. Teraz hrá to isté, čo v jednoduchom editore, aj s hlasitosťou a posunom stôp.',
       'Text a šípky v jednoduchom editore patria k obrazu: po odstrihnutí začiatku, zmazaní úseku, zmene rýchlosti alebo poradia ostanú pri tom istom zábere.',
