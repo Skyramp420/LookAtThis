@@ -10,6 +10,7 @@ const Games = require('../shared/games');
 const TS = require('./tsprobe');
 const Mix = require('../shared/mix');
 const Partial = require('./partial');
+const FFArgs = require('./ffargs');
 const STALL_MS = 8000; // bez nového segmentu (vzniká každé 2 s) = snímanie obrazu stojí
 const FIRST_SEG_MS = 10000; // dokedy musí po štarte vzniknúť prvý segment
 // ffmpeg prišiel o obraz (hra prepla rozlíšenie alebo režim, zamknutý PC, UAC, reset ovládača grafiky). Zvuk mu ide ďalej,
@@ -1304,10 +1305,12 @@ async function exportSequence(ffmpeg, job, enc, onProgress, ctl, opt = {}) {
     if (s.fadeOut) af.push(`afade=t=out:st=${(D - F2).toFixed(3)}:d=${F2.toFixed(3)}`);
     for (let i = 0; i < T; i++) {
       const ms = Math.round(Number(offs[i]) || 0);
-      if (i < (s.audio || 0) && ms) {
+      // ktorá stopa súboru patrí do i-tej stopy strihu (klipy môžu mať stopy v inom poradí); -1 = klip ju nemá
+      const si = Array.isArray(s.amap) ? (s.amap[i] == null ? -1 : Number(s.amap[i])) : i < (s.audio || 0) ? i : -1;
+      if (si >= 0 && ms) {
         const x = shiftIn(k, s, ms);
-        fc.push(`[${x.idx}:a:${i}]${['aformat=sample_rates=48000:channel_layouts=stereo', 'asetpts=PTS-STARTPTS', ...(x.pad ? [`adelay=${Math.round(x.pad * 1000)}:all=1`] : []), ...atempo(r), `apad=whole_dur=${d}`, `atrim=duration=${d}`, ...af].join(',')}[a${k}_${i}]`);
-      } else if (i < (s.audio || 0)) fc.push(`[${k}:a:${i}]${['aformat=sample_rates=48000:channel_layouts=stereo', 'asetpts=PTS-STARTPTS', ...atempo(r), `apad=whole_dur=${d}`, `atrim=duration=${d}`, ...af].join(',')}[a${k}_${i}]`);
+        fc.push(`[${x.idx}:a:${si}]${['aformat=sample_rates=48000:channel_layouts=stereo', 'asetpts=PTS-STARTPTS', ...(x.pad ? [`adelay=${Math.round(x.pad * 1000)}:all=1`] : []), ...atempo(r), `apad=whole_dur=${d}`, `atrim=duration=${d}`, ...af].join(',')}[a${k}_${i}]`);
+      } else if (si >= 0) fc.push(`[${k}:a:${si}]${['aformat=sample_rates=48000:channel_layouts=stereo', 'asetpts=PTS-STARTPTS', ...atempo(r), `apad=whole_dur=${d}`, `atrim=duration=${d}`, ...af].join(',')}[a${k}_${i}]`);
       else fc.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${d}[a${k}_${i}]`); // klip túto stopu nemá → ticho
       cin.push(`[a${k}_${i}]`);
     }
@@ -1374,8 +1377,9 @@ async function exportSequence(ffmpeg, job, enc, onProgress, ctl, opt = {}) {
 
   const tryRun = a => new Promise(resolve => {
     if (ctl && ctl.cancelled) return resolve({ code: -2, err: 'Zrušené' });
-    let err = '', buf = '';
-    const p = spawn(ffmpeg, a, { windowsHide: true });
+    let err = '', buf = '', f;
+    try { f = FFArgs.fit(a); } catch (e) { return resolve({ code: -3, err: e.message }); }
+    const p = spawn(ffmpeg, f.args, f.opts);
     if (ctl) ctl.track(p);
     p.stdout.on('data', d => {
       buf += d;
@@ -1383,8 +1387,8 @@ async function exportSequence(ffmpeg, job, enc, onProgress, ctl, opt = {}) {
       if (m) { const us = Number(m[m.length - 1].split('=')[1]); if (onProgress) onProgress(Math.min(1, us / 1e6 / total)); buf = buf.slice(-200); }
     });
     p.stderr.on('data', d => { err = (err + d).slice(-4000); });
-    p.on('error', e => resolve({ code: -1, err: e.message }));
-    p.on('close', code => resolve({ code, err }));
+    p.on('error', e => { f.done(); resolve({ code: -1, err: e.message }); });
+    p.on('close', code => { f.done(); resolve({ code, err }); });
   });
   // pokusy: dekódovanie na grafike → bez neho → procesor (x264)
   const tries = [[hwHead(), enc], [head, enc]];
@@ -1392,7 +1396,7 @@ async function exportSequence(ffmpeg, job, enc, onProgress, ctl, opt = {}) {
   let r;
   for (const [h, e] of tries) {
     r = await tryRun([...h, ...encFor(e), ...tail]);
-    if (r.code === 0 || (ctl && ctl.cancelled)) break;
+    if (r.code === 0 || r.code === -3 || (ctl && ctl.cancelled)) break;
   }
   if (ctl && ctl.cancelled) throw new Error('Zrušené');
   if (r.code !== 0) throw new Error(lastLine(r.err) || 'Uloženie zlyhalo');

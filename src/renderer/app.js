@@ -717,7 +717,7 @@
       }, 220) };
     }
     hv.f = f;
-    if (hv.bar) hv.bar.style.width = (f * 100) + '%';
+    if (hv.bar) hv.bar.style.transform = `scaleX(${f.toFixed(4)})`;
     if (hv.v && hv.v.readyState >= 1) seekHv();
   });
   function seekHv() {
@@ -1054,7 +1054,7 @@
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'studio.css'; document.head.appendChild(l);
       // najprv keyframy (kf.js), potom samotný editor
       const load = f => new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = f; sc.onload = ok; sc.onerror = ko; document.body.appendChild(sc); });
-      (window.KF ? Promise.resolve() : load('kf.js')).then(() => load('studio.js')).then(() => res()).catch(() => { studioP = null; rej(new Error('Advanced editor sa nepodarilo načítať')); });
+      (window.KF ? Promise.resolve() : load('morph.js').then(() => load('kf.js'))).then(() => load('studio.js')).then(() => res()).catch(() => { studioP = null; rej(new Error('Advanced editor sa nepodarilo načítať')); });
     });
     return studioP;
   }
@@ -1962,12 +1962,13 @@
 
   /* oko v logu: pozerá za kurzorom, občas žmurkne, pri uložení klipu žmurkne na teba */
   const brandEye = $('#brandEye'), brandIris = $('#brandIris'), eyeLid = brandEye && brandEye.querySelector('.be-eye');
-  let eyeRaf = 0, lastMove = 0;
+  let eyeRaf = 0, lastMove = 0, eyeR = null; // poloha loga sa zmeria raz (merať pri každom pohybe myši = prepočet celej stránky)
+  window.addEventListener('resize', () => { eyeR = null; });
   document.addEventListener('mousemove', e => {
-    if (!brandEye || eyeRaf) return;
+    if (!brandEye || eyeRaf || document.body.classList.contains('st-open')) return; // pod advanced editorom logo nevidno
     eyeRaf = requestAnimationFrame(() => {
       eyeRaf = 0; lastMove = Date.now();
-      const r = brandEye.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      const r = eyeR || (eyeR = brandEye.getBoundingClientRect()), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
       const d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 260);
       brandIris.style.transform = `translate(${(dx / d * 6 * k).toFixed(2)}px, ${(dy / d * 4 * k).toFixed(2)}px)`;
     });

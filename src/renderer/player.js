@@ -177,7 +177,7 @@ window.Player = (function () {
         </div>
         <div class="ed-bar">
           <button class="pl-play" id="plPlay" aria-label="Prehrať (medzerník)">${I.play}</button>
-          <span class="pl-time" id="plTime">0:00.00 <i>/ 0:00</i></span>
+          <span class="pl-time" id="plTime"><span><b>0:00.00</b></span><i>/ 0:00</i></span>
           <button class="ed-tb ed-hq${UI.previewFull() ? ' on' : ''}" id="hqBtn" title="Náhľad v plnej kvalite (inak rýchla kópia v 720p). Na uložené video to nemá vplyv."><svg viewBox="0 0 16 16"><rect x="1.8" y="3.5" width="12.4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.6 6.2v3.6M7 6.2v3.6M4.6 8h2.4M9.2 6.2v3.6h1.2a1.8 1.8 0 0 0 0-3.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Plná kvalita</span></button>
           <button class="ed-tb ed-fsb2" id="fsBtn" title="Prehrať na celú obrazovku (F)"><svg viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Celá obrazovka</span></button>
           <button class="ed-tb ed-sdr" id="sdrBtn" hidden title="Toto video je v HDR, preto vyzerá vyblednuto. Vytvorí SDR kópiu s normálnymi farbami (originál ostane) a otvorí ju."><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span>HDR → SDR</span></button>
@@ -309,8 +309,10 @@ window.Player = (function () {
       const old = mixer;
       T = best ? best.tracks.length : 0;
       titles = best ? best.tracks.map(x => x.title) : [];
+      // klipy môžu mať stopy v inom poradí (napr. raz bez Discordu) → priraď ich podľa názvu, nie podľa čísla
+      for (const s of sources.values()) s.amap = Mix.mapTracks(titles, s.tracks.map(x => x.title));
       const hasMix = /^mix/i.test(titles[0] || '');
-      mixer = titles.map((title, i) => old[i] ? old[i] : { i, title, on: hasMix ? i === 0 : true, vol: 1, c: TRACK_C[i % TRACK_C.length] });
+      mixer = titles.map((title, i) => old[i] && old[i].title === title ? old[i] : { i, title, on: hasMix ? i === 0 : true, vol: 1, c: TRACK_C[i % TRACK_C.length] });
       renderMixer();
     }
 
@@ -511,14 +513,17 @@ window.Player = (function () {
       syncAudio(true);
       if (autoplay) src.video.play().catch(() => { });
     }
+    /* riadok mixéra pre k-tu stopu klipu a naopak obálka hlasitosti klipu pre riadok mixéra */
+    const rowOf = (s, k) => s.amap ? s.amap.indexOf(k) : k;
+    const lvOf = (s, row) => (s.levels || [])[s.amap ? s.amap[row] : row];
     function syncAudio(force) {
       if (closed || !active) return;
       const { src } = active, v = src.video;
       const ff = 1 - fadeAt(t);
       const pv = UI.pvol();
       if (!v.muted) v.volume = Math.min(1, ff * pv);
-      src.audios.forEach((a, i) => {
-        const mx = mixer[i];
+      src.audios.forEach((a, k) => {
+        const mx = mixer[rowOf(src, k)];
         a.volume = mx && mx.on ? Math.min(1, Math.min(1, mx.vol) * ff * pv) : 0;
         // posun stopy voči obrazu (kladný = stopa meškala → hrá sa zvuk o kúsok neskôr)
         const vt = v.seeking && v._want != null ? v._want : v.currentTime; // video ešte hľadá → zvuk podľa cieľa
@@ -530,6 +535,7 @@ window.Player = (function () {
     }
     function play() {
       if (closed || !segs.length) return;
+      if (prevRaf) { cancelAnimationFrame(prevRaf); prevRaf = 0; }
       if (t >= total() - 0.05) t = 0;
       playing = true;
       const L = locate(t);
@@ -544,7 +550,7 @@ window.Player = (function () {
       layoutHead(); drawOverlays();
     }
     const toggle = () => (playing ? pause() : play());
-    let raf = 0;
+    let raf = 0, prevRaf = 0;
     function loop() {
       cancelAnimationFrame(raf);
       const f = () => {
@@ -571,6 +577,7 @@ window.Player = (function () {
       raf = requestAnimationFrame(f);
     }
     function seek(time, keepPlaying = playing) {
+      if (prevRaf) { cancelAnimationFrame(prevRaf); prevRaf = 0; } // bežiaca ukážka animácie by hlavu hneď vrátila späť
       t = Math.max(0, Math.min(total(), time));
       const L = locate(t);
       if (L) activate(L.seg, L.local, keepPlaying);
@@ -584,22 +591,62 @@ window.Player = (function () {
     $('#plPlay', m).onclick = toggle;
 
     /* ================= história (Späť / Znova) ================= */
-    const snap = () => JSON.stringify({ segs, overlays, aspect, RG });
-    function remember() { undoStack.push(snap()); if (undoStack.length > 80) undoStack.shift(); redoStack.length = 0; updUndo(); }
+    const snap = () => JSON.stringify({ segs, overlays, aspect, RG, mix: mixer.map(x => [x.on, x.vol, x.off || 0]) });
+    function remember() { const s = snap(); if (undoStack[undoStack.length - 1] !== s) undoStack.push(s); if (undoStack.length > 80) undoStack.shift(); redoStack.length = 0; updUndo(); }
+    /* jedna zmena posuvníkom = jeden krok späť (nech ide myšou alebo šípkami) */
+    function once(input) { let on = false; input.addEventListener('input', () => { if (!on) { on = true; remember(); } }, true); input.addEventListener('change', () => { on = false; }); }
     function restore(json) {
       const d = JSON.parse(json);
       segs = d.segs; overlays = d.overlays;
       if ((d.aspect || 'orig') !== aspect || JSON.stringify(d.RG || null) !== JSON.stringify(RG)) { aspect = d.aspect || 'orig'; RG = d.RG || null; dims(); layoutFrame(); renderFormat(); }
       selSeg = selSeg && segs.find(s => s.id === selSeg.id) || null;
       sel = sel && overlays.find(o => o.id === sel.id) || null;
+      (d.mix || []).forEach(([on, vol, off], i) => { if (mixer[i]) Object.assign(mixer[i], { on, vol, off }); });
+      renderMixer();
       refit(300); renderAll(); seek(Math.min(t, total()), false);
     }
-    function undo() { if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); updUndo(); }
-    function redo() { if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); updUndo(); }
+    // kroky, pri ktorých sa nakoniec nič nezmenilo (klik na posuvník bez ťahania), preskoč
+    const step = (from, to) => { const now = snap(); while (from.length && from[from.length - 1] === now) from.pop(); if (from.length) { to.push(now); restore(from.pop()); } updUndo(); };
+    const undo = () => step(undoStack, redoStack), redo = () => step(redoStack, undoStack);
     function updUndo() { $('#bUndo', m).disabled = !undoStack.length; $('#bRedo', m).disabled = !redoStack.length; }
     $('#bUndo', m).onclick = undo; $('#bRedo', m).onclick = redo;
     const dirty = () => savedSnap != null && snap() !== savedSnap;
     curDirty = dirty;
+
+    /* ---------- text a šípky patria k obrazu ----------
+       Pred strihom si zapamätajú miesto v klipe, nad ktorým sú, a po ňom sa presunú za ním (predtým ostali na čase osi,
+       takže po odstrihnutí začiatku sedeli na inom mieste). Čo bolo celé v odstránenej časti, zmizne tiež. */
+    function anchors() {
+      const D = total();
+      const pin = (time, atEnd) => { const L = locate(Math.max(0, Math.min(D, time) - (atEnd ? 1e-3 : 0))); return L ? { id: L.seg.id, src: L.seg.src, at: L.local + (atEnd ? 1e-3 * sp(L.seg) : 0) } : null; };
+      return overlays.map(o => ({ o, start: o.start, end: o.end, all: o.start < 0.02 && o.end > D - 0.05, a: pin(o.start), b: pin(o.end, true) }));
+    }
+    const unpin = (p, atEnd) => {
+      if (!p) return null;
+      const inS = s => s.src === p.src && (atEnd ? p.at > s.in + 1e-3 && p.at <= s.out + 2e-3 : p.at >= s.in - 1e-3 && p.at < s.out - 1e-3);
+      const s = segs.find(x => x.id === p.id && inS(x)) || segs.find(inS);
+      return s ? { seg: s, t: segStart(s) + (Math.min(p.at, s.out) - s.in) / sp(s) } : null;
+    };
+    /* final = false počas ťahania (nič sa nemaže, len sa posúva) */
+    function follow(list, final = true) {
+      const D = total(), gone = [];
+      for (const p of list) {
+        const { o } = p, len = p.end - p.start;
+        if (p.all) { o.start = 0; o.end = D; continue; }
+        const a = unpin(p.a), b = unpin(p.b, true);
+        if (a) { o.start = a.t; o.end = b && b.t > a.t + 0.2 && (b.seg === a.seg || b.t <= a.t + len + 0.01) ? b.t : a.t + len; }
+        else if (b) { o.end = b.t; o.start = Math.max(segStart(b.seg), b.t - len); }
+        else if (final) { gone.push(o); continue; }
+        else { o.start = Math.min(p.start, D); o.end = Math.min(p.end, D); }
+        o.end = Math.min(D, o.end); o.start = Math.max(0, Math.min(o.start, o.end - 0.2));
+      }
+      if (final && list.length) requestAnimationFrame(() => { if (!closed) renderInspector(); }); // časy v zozname textov
+      if (gone.length) {
+        overlays = overlays.filter(o => !gone.includes(o));
+        if (gone.includes(sel)) sel = null;
+        showHint(gone.length === 1 ? 'S touto časťou sa odstránil aj jej text. Vrátiš ho cez Ctrl+Z.' : `S touto časťou sa odstránili aj ${gone.length} objekty. Vrátiš ich cez Ctrl+Z.`, 3200);
+      }
+    }
 
     /* ================= strihové operácie ================= */
     function split() {
@@ -622,8 +669,9 @@ window.Player = (function () {
       if (side === 'l' ? seg.out - local < 0.2 : local - seg.in < 0.2) { toast('info', 'Úsek by bol príliš krátky', 'Posuň prehrávanie kúsok ďalej.'); return; }
       remember();
       const at = segStart(seg);
+      const an = anchors();
       if (side === 'l') seg.in = local; else seg.out = local;
-      selSeg = seg; clampOverlays();
+      selSeg = seg; follow(an);
       refit(300); renderAll();
       seek(side === 'l' ? at : at + sd(seg) - 0.01, false);
       flash(seg.id);
@@ -632,26 +680,25 @@ window.Player = (function () {
       if (!seg) return;
       if (segs.length === 1) { toast('info', 'Posledný úsek', 'Časová os nemôže byť prázdna.'); return; }
       remember();
-      const at = segStart(seg);
+      const at = segStart(seg), an = anchors();
       segs.splice(segs.indexOf(seg), 1);
       selSeg = null;
-      clampOverlays();
+      follow(an);
       refit(300); renderAll(); seek(Math.min(at, total()), false);
     }
     function duplicate(seg) {
       if (!seg) return;
       remember();
-      const c = { ...seg, id: 's' + (++seq) };
-      segs.splice(segs.indexOf(seg) + 1, 0, c);
+      const c = { ...seg, id: 's' + (++seq) }, an = anchors();
+      segs.splice(segs.indexOf(seg) + 1, 0, c); follow(an);
       selSeg = c; refit(300); renderAll(); seek(segStart(c), false); flash(c.id);
     }
     function resetSeg(seg) {
       const src = sources.get(seg.src);
       if (seg.in === 0 && seg.out >= src.duration - 0.01) return;
-      remember(); seg.in = 0; seg.out = src.duration;
+      remember(); const an = anchors(); seg.in = 0; seg.out = src.duration; follow(an);
       refit(300); renderAll(); seek(segStart(seg), false); flash(seg.id);
     }
-    function clampOverlays() { const D = total(); overlays.forEach(o => { o.end = Math.min(o.end, D); o.start = Math.min(o.start, Math.max(0, o.end - 0.2)); }); }
     $('#bSplit', m).onclick = split;
     $('#bTrimL', m).onclick = () => trimTo('l');
     $('#bTrimR', m).onclick = () => trimTo('r');
@@ -816,8 +863,8 @@ window.Player = (function () {
     function drawWave(s, c, w) {
       if (!c) return;
       const h = 28, g = canvasFit(c, w, h);
-      const src = sources.get(s.src), lv = src.levels || [];
-      const on = mixer.map((x, i) => x.on && lv[i] ? [lv[i], Math.min(1.6, x.vol), (x.off || 0) / 1000] : null).filter(Boolean);
+      const src = sources.get(s.src);
+      const on = mixer.map((x, i) => x.on && lvOf(src, i) ? [lvOf(src, i), Math.min(1.6, x.vol), (x.off || 0) / 1000] : null).filter(Boolean);
       const col = getComputedStyle(c).getPropertyValue('--c').trim() || '#888';
       g.fillStyle = col;
       if (!on.length) { g.globalAlpha = .35; g.fillRect(0, h / 2 - .5, w, 1); g.globalAlpha = 1; return; }
@@ -835,13 +882,18 @@ window.Player = (function () {
       g.globalAlpha = 1;
     }
     const drawWaves = () => { for (const s of segs) { const c = $(`.wv[data-id="${s.id}"]`, m); if (c) drawWave(s, c, parseFloat(c.style.width) || 0); } };
+    const headN = $('#head', m), fadeN = $('#fadeV', m), timeB = $('#plTime b', m), timeI = $('#plTime i', m);
     function layoutHead() {
-      $('#head', m).style.transform = `translateX(${t * pps}px)`;
-      $('#fadeV', m).style.opacity = fadeAt(t);
-      $('#plTime', m).innerHTML = `${durMs(t)} <i>/ ${dur(total())}</i>`;
+      // najprv čítanie polôh, až potom zápis: naopak by prehliadač každú snímku počítal rozloženie dvakrát
+      const scL = playing ? scroller.scrollLeft : 0, scW = playing ? scroller.clientWidth : 0;
+      headN.style.transform = `translateX(${t * pps}px)`;
+      const fo = String(fadeAt(t)); if (fadeN.style.opacity !== fo) fadeN.style.opacity = fo;
+      const a = durMs(t), b = `/ ${dur(total())}`, tn = timeB.firstChild;
+      if (tn.data !== a) { if (tn.data.length !== a.length) timeB.parentElement.style.width = a.length + 'ch'; tn.data = a; }
+      if (timeI.textContent !== b) timeI.textContent = b;
       if (document.fullscreenElement === stage) { $('#fsTime', m).textContent = `${dur(t)} / ${dur(total())}`; $('#fsFill', m).style.width = (total() ? t / total() * 100 : 0) + '%'; }
       // počas prehrávania drž hlavu v zábere
-      if (playing) { const x = t * pps; if (x > scroller.scrollLeft + scroller.clientWidth - 40) scroller.scrollLeft = x - 40; else if (x < scroller.scrollLeft) scroller.scrollLeft = x - 20; }
+      if (playing) { const x = t * pps; if (x > scL + scW - 40) scroller.scrollLeft = x - 40; else if (x < scL) scroller.scrollLeft = x - 20; }
     }
     function updSel() {
       $$('.sg', m).forEach(el => el.classList.toggle('sel', !!selSeg && el.dataset.id === selSeg.id));
@@ -912,19 +964,19 @@ window.Player = (function () {
         const seg = segs.find(s => s.id === sgEl.dataset.id), src = sources.get(seg.src);
         const edge = e.target.dataset.e, x0 = e.clientX, in0 = seg.in, out0 = seg.out, len0 = sd(seg);
         if (playing) pause();
-        let moved = false;
+        let moved = false, an = [];
         selSeg = seg; updSel();
         sgEl.classList.add('trimming');
         move = ev => {
           const d = (ev.clientX - x0) / pps * sp(seg); // posun na osi → posun v zdroji
-          if (!moved) { moved = true; remember(); }
-          if (edge === 'l') { seg.in = Math.max(0, Math.min(in0 + d, seg.out - 0.2)); seek(segStart(seg), false); }
-          else { seg.out = Math.min(src.duration, Math.max(out0 + d, seg.in + 0.2)); seek(segStart(seg) + sd(seg) - 0.02, false); }
+          if (!moved) { moved = true; remember(); an = anchors(); }
+          if (edge === 'l') { seg.in = Math.max(0, Math.min(in0 + d, seg.out - 0.2)); follow(an, false); seek(segStart(seg), false); }
+          else { seg.out = Math.min(src.duration, Math.max(out0 + d, seg.in + 0.2)); follow(an, false); seek(segStart(seg) + sd(seg) - 0.02, false); }
           layoutAll();
           const diff = sd(seg) - len0;
           showTip((edge === 'l' ? segStart(seg) : segStart(seg) + sd(seg)) * pps, `${dur(sd(seg))} <i>${diff >= 0 ? '+' : '−'}${Math.abs(diff).toFixed(1).replace('.', ',')} s</i>`);
         };
-        up = () => { sgEl.classList.remove('trimming'); clampOverlays(); refit(); layoutAll(); if (tab === 'seg') renderSegPane(); };
+        up = () => { sgEl.classList.remove('trimming'); if (moved) { follow(an); renderOverlayLanes(); refit(); layoutAll(); renderInspector(); } if (tab === 'seg') renderSegPane(); };
       } else if (sgEl) { // výber + presun poradia
         const seg = segs.find(s => s.id === sgEl.dataset.id);
         const x0 = e.clientX;
@@ -949,7 +1001,7 @@ window.Player = (function () {
           if (!dragging) { seek(timeAt(e.clientX), playing); return; }
           const from = segs.indexOf(seg);
           let to = target > from ? target - 1 : target;
-          if (to !== from && target >= 0) { remember(); segs.splice(from, 1); segs.splice(to, 0, seg); renderSegs(); layoutAll(); updSel(); seek(segStart(seg), false); flash(seg.id); }
+          if (to !== from && target >= 0) { remember(); const an = anchors(); segs.splice(from, 1); segs.splice(to, 0, seg); follow(an); renderSegs(); layoutAll(); updSel(); seek(segStart(seg), false); flash(seg.id); }
         };
       } else { // posun hlavy (prichytí sa k okrajom úsekov a objektov)
         const wasPlaying = playing;
@@ -1145,9 +1197,9 @@ window.Player = (function () {
       if (cb) { remember(); selSeg = s; seek(Math.max(segStart(s), Math.min(t, segStart(s) + sd(s) - 0.01)), false); setCx(s, Number(cb.dataset.cx)); renderSegPane(); return; }
       if (ab && ab.dataset.a === 'cxall') { remember(); segs.forEach(x => { x.cx = s.cx; }); placeCanvas(); toast('ok', 'Výrez nastavený', 'Všetky úseky majú rovnaký výrez.'); return; }
       if (sb) {
-        remember(); s.speed = Number(sb.dataset.v);
+        remember(); const an = anchors(); s.speed = Number(sb.dataset.v);
         if (s.speed === 1) delete s.speed;
-        selSeg = s; clampOverlays(); refit(300); layoutAll(); updSel(); seek(segStart(s), false);
+        selSeg = s; follow(an); refit(300); layoutAll(); updSel(); seek(segStart(s), false);
       } else if (ab) {
         const a = ab.dataset.a;
         if (a === 'trimL' || a === 'trimR') trimTo(a === 'trimL' ? 'l' : 'r');
@@ -1179,14 +1231,12 @@ window.Player = (function () {
     /* ================= mixér ================= */
     /* stopy, ktoré sa prekrývajú: Mix = Systém + Mikrofón, Systém = všetko, čo počuješ (aj hra a Discord).
        „Systém (bez Discordu)“ chat neobsahuje, ten je len vo svojej stope. */
-    const kindOf = x => /^mix/i.test(x.title) ? 'mix' : /syst/i.test(x.title) ? 'system' : /^hra|game/i.test(x.title) ? 'game' : /discord/i.test(x.title) ? 'discord' : /mikro|^mic/i.test(x.title) ? 'mic' : '';
-    const INSIDE = { mix: ['system', 'mic', 'game', 'discord'], system: ['game', 'discord'] };
-    const insideOf = (big, b) => big === 'system' && /\(bez /i.test(b.title) ? ['game'] : INSIDE[big];
+    const kindOf = x => Mix.kindOf(x.title);
     function overlap() {
       const on = mixer.filter(x => x.on);
       for (const big of ['mix', 'system']) {
         const b = on.find(x => kindOf(x) === big); if (!b) continue;
-        const inner = on.filter(x => x !== b && insideOf(big, b).includes(kindOf(x)));
+        const inner = on.filter(x => x !== b && Mix.insideOf(b.title).includes(kindOf(x)));
         if (inner.length) return { off: inner, msg: `${b.title} už obsahuje ${inner.map(x => x.title).join(' a ')}, takže by ${inner.length > 1 ? 'boli' : 'bol'} v klipe dvakrát (s ozvenou). Opraviť = nechať len ${b.title}.` };
       }
       return null;
@@ -1204,7 +1254,7 @@ window.Player = (function () {
       const dup = overlap();
       $('#trSub', m).innerHTML = (onCount ? `Počuješ <b>${onCount} z ${T}</b>. Presne takto sa zvuk aj uloží.` : 'Všetko je stlmené, klip bude bez zvuku.')
         + (dup ? `<div class="mx-warn">${esc(dup.msg)} <button class="btn small" id="mxFix">Opraviť</button></div>` : '');
-      if (dup) $('#mxFix', m).onclick = () => { dup.off.forEach(x => { x.on = false; }); renderMixer(); syncAudio(); drawWaves(); };
+      if (dup) $('#mxFix', m).onclick = () => { remember(); dup.off.forEach(x => { x.on = false; }); renderMixer(); syncAudio(); drawWaves(); };
       box.innerHTML = mixer.map((x, k) => `
         <div class="mx${x.on ? ' on' : ''}" data-k="${k}" style="--c:${x.c}">
           <button class="mx-btn" data-act="mute" title="${x.on ? 'Stlmiť' : 'Zapnúť'}">${x.on ? IC.spk : IC.mute}</button>
@@ -1222,9 +1272,9 @@ window.Player = (function () {
         </div>`).join('');
       $$('.mx', box).forEach(row => {
         const x = mixer[+row.dataset.k];
-        row.querySelector('[data-act=mute]').onclick = () => { x.on = !x.on; renderMixer(); syncAudio(); drawWaves(); };
-        row.querySelector('[data-act=solo]').onclick = () => { mixer.forEach(y => { y.on = y === x; }); renderMixer(); syncAudio(); drawWaves(); };
-        const r = row.querySelector('[data-act=vol]');
+        row.querySelector('[data-act=mute]').onclick = () => { remember(); x.on = !x.on; renderMixer(); syncAudio(); drawWaves(); };
+        row.querySelector('[data-act=solo]').onclick = () => { remember(); mixer.forEach(y => { y.on = y === x; }); renderMixer(); syncAudio(); drawWaves(); };
+        const r = row.querySelector('[data-act=vol]'); once(r);
         r.oninput = () => {
           x.vol = r.value / 100; if (x.vol > 0) x.on = true;
           r.style.setProperty('--p', (r.value / 2) + '%');
@@ -1233,15 +1283,15 @@ window.Player = (function () {
           syncAudio();
         };
         r.onchange = drawWaves;
-        r.ondblclick = () => { x.vol = 1; renderMixer(); syncAudio(); drawWaves(); };
+        r.ondblclick = () => { remember(); x.vol = 1; renderMixer(); syncAudio(); drawWaves(); };
         // posun stopy: kladný = zvuk meškal, berie sa o kúsok neskôr (doľava na posuvníku = skôr)
         const setOff = v => { x.off = Math.max(-500, Math.min(500, Math.round(v))); const b = row.querySelector('.mx-off'); b.innerHTML = '⇆' + (x.off ? ' ' + offTxt(x.off) : ''); b.classList.toggle('set', !!x.off); const rr = row.querySelector('[data-act=offr]'); rr.value = -x.off; rr.style.setProperty('--p', (500 - x.off) / 10 + '%'); row.querySelector('[data-act=off0]').disabled = !x.off; syncAudio(true); };
         row.querySelector('[data-act=offt]').onclick = () => { openOff = openOff === +row.dataset.k ? -1 : +row.dataset.k; renderMixer(); };
-        row.querySelectorAll('[data-act=off]').forEach(b => b.onclick = () => { setOff((x.off || 0) - Number(b.dataset.d)); drawWaves(); });
-        const orr = row.querySelector('[data-act=offr]');
+        row.querySelectorAll('[data-act=off]').forEach(b => b.onclick = () => { remember(); setOff((x.off || 0) - Number(b.dataset.d)); drawWaves(); });
+        const orr = row.querySelector('[data-act=offr]'); once(orr);
         orr.oninput = () => setOff(-Number(orr.value));
         orr.onchange = drawWaves;
-        row.querySelector('[data-act=off0]').onclick = () => { setOff(0); drawWaves(); };
+        row.querySelector('[data-act=off0]').onclick = () => { remember(); setOff(0); drawWaves(); };
       });
     }
     $('#keep', m).onchange = e => { keepTracks = e.target.checked; };
@@ -1258,7 +1308,7 @@ window.Player = (function () {
           const k = +b.dataset.lvl, mx = mixer[k];
           let target = 0;
           if (playing && L && mx && mx.on) {
-            const env = L.src.levels && L.src.levels[k];
+            const env = lvOf(L.src, k);
             if (env) { const i = Math.floor((lt + (mx.off || 0) / 1000) * 20); target = (Math.max(env[i] || 0, env[i + 1] || 0) / 255) * mx.vol * ff; }
           }
           // logaritmická mierka (-48 dB … 0 dB), nad 0 dB = cez okraj
@@ -1267,7 +1317,7 @@ window.Player = (function () {
           const prev = meterDisp[k] || 0;
           const shown = pct > prev ? pct : prev * 0.9;
           meterDisp[k] = shown;
-          b.style.width = shown.toFixed(1) + '%';
+          b.style.clipPath = `inset(0 ${(100 - shown).toFixed(1)}% 0 0)`; // orez namiesto šírky: bez prepočtu rozloženia
           b.classList.toggle('hot', db > -3);
         });
       }
@@ -1509,9 +1559,12 @@ window.Player = (function () {
       toggle(); flashIcon(playing ? I.play : I.pause);
     });
     stage.addEventListener('dblclick', e => { const it = e.target.closest('.ov-item'); if (it && sel && sel.type === 'text') focusText(); });
+    let wheelT = 0;
     stage.addEventListener('wheel', e => {
       if (!sel || !e.target.closest('.ov-item')) return;
       e.preventDefault();
+      if (!wheelT) remember(); // jedno točenie kolieskom = jeden krok späť
+      clearTimeout(wheelT); wheelT = setTimeout(() => { wheelT = 0; }, 600);
       sel.size = Math.max(sel.type === 'text' ? 12 : 2, Math.round(sel.size * (e.deltaY < 0 ? 1.08 : 1 / 1.08) * 10) / 10);
       drawOverlays(); renderInspector();
     }, { passive: false });
@@ -1573,7 +1626,7 @@ window.Player = (function () {
       $$('[data-c]', box).forEach(b => b.onclick = () => { remember(); o.color = b.dataset.c; drawOverlays(); renderOverlayLanes(); layoutOverlayLanes(); renderInspector(); });
       $$('[data-pos]', box).forEach(b => b.onclick = () => { remember(); o.x = OW / 2; o.y = { top: H * 0.16, mid: H / 2, bot: H * 0.84 }[b.dataset.pos]; drawOverlays(); });
       const sz = $('#oSize', box);
-      sz.onpointerdown = () => remember();
+      once(sz);
       sz.oninput = () => { o.size = Number(sz.value); sz.style.setProperty('--p', (o.size - min) / (max - min) * 100 + '%'); drawOverlays(); };
       $('#oFrom', box).onclick = () => { remember(); o.start = Math.min(t, o.end - 0.2); layoutOverlayLanes(); updInspTimes(); drawOverlays(); };
       $('#oTo', box).onclick = () => { remember(); o.end = Math.max(t, o.start + 0.2); layoutOverlayLanes(); updInspTimes(); drawOverlays(); };
@@ -1593,7 +1646,6 @@ window.Player = (function () {
       }));
     }
     /* krátka ukážka animácie bez spustenia prehrávania */
-    let prevRaf = 0;
     function playPreview(a, b) {
       cancelAnimationFrame(prevRaf);
       const t0 = performance.now(), len = (b - a) * 1000;
@@ -1770,7 +1822,7 @@ window.Player = (function () {
         const out = await api.action('exportSequence', {
           W, H, fps: FPS, keepTracks: keepTracks && !saveMB, targetMB: saveMB, cropW: OW < W ? OW : 0, region: RG,
           offsets: Object.fromEntries(mixer.filter(x => x.off).map(x => [x.i, x.off])),
-          segments: segs.map(s => { const src = sources.get(s.src); return { file: src.path, in: s.in, out: s.out, cropX: OW < W ? cropLeft(s) : null, speed: sp(s), fadeIn: !!s.fadeIn, fadeOut: !!s.fadeOut, audio: src.tracks.length || (src.ready ? 0 : 1) }; }),
+          segments: segs.map(s => { const src = sources.get(s.src); return { file: src.path, in: s.in, out: s.out, cropX: OW < W ? cropLeft(s) : null, speed: sp(s), fadeIn: !!s.fadeIn, fadeOut: !!s.fadeOut, audio: src.tracks.length || (src.ready ? 0 : 1), amap: src.tracks.length ? src.amap : null }; }),
           overlays: ovs,
           tracks: (T ? mixer : [{ i: 0, on: true, vol: 1, title: 'Zvuk' }]).filter(x => x.on).map(x => ({ i: x.i, vol: x.vol, title: x.title })),
           allTracks: T ? titles : [...sources.values()].some(s => !s.ready) ? ['Zvuk'] : []
@@ -1818,10 +1870,12 @@ window.Player = (function () {
       const input = {
         clips: [...sources.values()].map(sr => ({ path: sr.path, name: sr.name, duration: sr.duration, width: sr.width, height: sr.height, fps: sr.fps })),
         // výrez na výšku: stred výrezu (cx) prepočítaný na polohu 0–1 ako v advanced editore
-        segs: segs.map(sg => ({ src: sg.src, in: sg.in, out: sg.out, speed: sp(sg), fadeIn: !!sg.fadeIn, fadeOut: !!sg.fadeOut, cx: OW < W ? cropLeft(sg) / Math.max(1, W - OW) : 0.5 })),
+        segs: segs.map(sg => ({ src: sg.src, in: sg.in, out: sg.out, speed: sp(sg), fadeIn: !!sg.fadeIn, fadeOut: !!sg.fadeOut, cx: OW < W ? cropLeft(sg) / Math.max(1, W - OW) : 0.5,
+          // vybraná oblasť záznamu (okno hry, vlastný výrez) ako časť celého obrazu
+          rect: RG ? { x: RG.x + (OW < W ? cropLeft(sg) / SW : 0), y: RG.y, w: (OW < W ? OW : W) / SW, h: RG.h } : null })),
         overlays: overlays.map(o => ({ ...o, W: OW, H })),
-        mixer: mixer.map(x => ({ title: x.title, on: x.on, vol: x.vol })),
-        aspect: aspect === '9:16' || aspect === '1:1' ? aspect : '16:9',
+        mixer: mixer.map(x => ({ title: x.title, on: x.on, vol: x.vol, off: x.off || 0 })),
+        aspect: aspect === '4:5' ? '9:16' : aspect === 'orig' ? '16:9' : aspect, was45: aspect === '4:5',
         name: single() ? [...sources.values()][0].name : 'Montáž',
         t
       };

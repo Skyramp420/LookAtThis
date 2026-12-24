@@ -15,15 +15,15 @@ window.KF = (function () {
   /* vlastnosti podľa druhu položky: predvolená hodnota, rozsah, zobrazenie */
   const PROPS = {
     video: [
-      { k: 'scale', l: 'Priblíženie', def: 1, min: 0.1, max: 5, step: 0.01, fmt: v => Math.round(v * 100) + ' %' },
-      { k: 'x', l: 'Poloha X', def: 0, min: -1, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
-      { k: 'y', l: 'Poloha Y', def: 0, min: -1, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'scale', l: 'Veľkosť', def: 1, min: 0.1, max: 5, step: 0.01, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'x', l: 'Vodorovne', def: 0, min: -1, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'y', l: 'Zvisle', def: 0, min: -1, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
       { k: 'rot', l: 'Otočenie', def: 0, min: -360, max: 360, step: 1, fmt: v => Math.round(v) + '°' },
       { k: 'speed', l: 'Rýchlosť', def: 1, min: 0.1, max: 4, step: 0.01, fmt: v => v.toFixed(2).replace('.', ',') + '×' }
     ],
     text: [
-      { k: 'x', l: 'Poloha X', def: 0.5, min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
-      { k: 'y', l: 'Poloha Y', def: 0.8, min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'x', l: 'Vodorovne', def: 0.5, min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
+      { k: 'y', l: 'Zvisle', def: 0.8, min: 0, max: 1, step: 0.001, fmt: v => Math.round(v * 100) + ' %' },
       { k: 'scale', l: 'Veľkosť', def: 1, min: 0.1, max: 5, step: 0.01, fmt: v => Math.round(v * 100) + ' %' },
       { k: 'rot', l: 'Otočenie', def: 0, min: -360, max: 360, step: 1, fmt: v => Math.round(v) + '°' }
     ],
@@ -92,9 +92,37 @@ window.KF = (function () {
   function set(it, k, T, v) { if (it.kf && it.kf[k] && it.kf[k].length) setKey(it, k, T, v); else setStatic(it, k, v); }
 
   /* ffmpeg výraz pre stopu: T = výraz času od začiatku položky (napr. "(t-12.5)").
-     Lineárne úseky presne, krivky po kúskoch (hz vzoriek za sekundu, lineárne medzi nimi → plynulé). */
+     Lineárne úseky presne, krivky po kúskoch (toľko bodov, aby odchýlka od krivky bola najviac tol). */
+  const n6 = x => { const s = Number(x).toFixed(7); return s.replace(/\.?0+$/, '') || '0'; };
   const n4 = x => { const s = Number(x).toFixed(4); return s === '-0.0000' ? '0' : s.replace(/\.?0+$/, '') || '0'; };
-  function expr(track, def, T, hz = 20) {
+  /* body po kúskoch lineárnej funkcie [[čas, hodnota, 'hold'?], …] → výraz. Vnorené if (polenie intervalu): ffmpeg pri každej snímke
+     vyhodnotí len pár podmienok a zápis je krátky (dlhý výraz sa predtým na Windowse nezmestil do príkazu). */
+  function piecewise(pts, T) {
+    const segs = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ta, va, kind] = pts[i], [tb, vb] = pts[i + 1];
+      if (tb - ta <= 1e-6) continue;
+      segs.push([tb, kind === 'hold' || Math.abs(vb - va) < 1e-7 ? n4(va) : `(${n4(va)}+(${T}-${n4(ta)})*${n6((vb - va) / (tb - ta))})`]);
+    }
+    const first = pts[0], last = pts[pts.length - 1];
+    if (!segs.length) return n4(last[1]);
+    const tree = (a, b) => { if (a === b) return segs[a][1]; const m = (a + b) >> 1; return `if(lt(${T},${n4(segs[m][0])}),${tree(a, m)},${tree(m + 1, b)})`; };
+    return `if(lt(${T},${n4(first[0])}),${n4(first[1])},if(gte(${T},${n4(last[0])}),${n4(last[1])},${tree(0, segs.length - 1)}))`;
+  }
+  /* vynechaj body, bez ktorých sa lomená čiara odchýli najviac o tol (Douglas–Peucker); skoky (hold) ostávajú */
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts;
+    const keep = new Set([0, pts.length - 1]), st = [[0, pts.length - 1]];
+    while (st.length) {
+      const [a, b] = st.pop(); if (b - a < 2) continue;
+      const [ta, va] = pts[a], [tb, vb] = pts[b];
+      let worst = 0, w = -1;
+      for (let i = a + 1; i < b; i++) { const e = Math.abs(pts[i][1] - (va + (vb - va) * (pts[i][0] - ta) / Math.max(1e-9, tb - ta))); if (e > worst) { worst = e; w = i; } }
+      if (worst > tol) { keep.add(w); st.push([a, w], [w, b]); }
+    }
+    return pts.filter((_, i) => keep.has(i));
+  }
+  function expr(track, def, T, hz = 60, tol = 2e-4) {
     if (!track || !track.length) return n4(def);
     if (track.length === 1) return n4(track[0].v);
     const pts = []; // body po kúskoch lineárnej funkcie
@@ -103,24 +131,18 @@ window.KF = (function () {
       if (D <= 1e-6) continue;
       if (a.ease === 'hold') { pts.push([a.t, a.v, 'hold']); continue; }
       const f = easeFn(a), linear = curveOf(a).join(',') === '0,0,1,1';
-      const N = linear ? 1 : Math.max(2, Math.ceil(D * hz));
-      for (let j = 0; j < N; j++) { const p = j / N; pts.push([a.t + D * p, a.v + (b.v - a.v) * f(p)]); }
+      const N = linear ? 1 : Math.min(600, Math.max(12, Math.ceil(D * hz)));
+      const seg = []; for (let j = 0; j <= N; j++) { const p = j / N; seg.push([a.t + D * p, a.v + (b.v - a.v) * f(p)]); }
+      pts.push(...simplify(seg, tol).slice(0, -1));
     }
     const last = track[track.length - 1];
     pts.push([last.t, last.v]);
-    const parts = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ta, va, kind] = pts[i], [tb, vb] = pts[i + 1];
-      if (tb - ta <= 1e-6) continue;
-      const body = kind === 'hold' || Math.abs(vb - va) < 1e-7 ? n4(va) : `(${n4(va)}+(${T}-${n4(ta)})*${n4((vb - va) / (tb - ta))})`;
-      parts.push(`gte(${T},${n4(ta)})*lt(${T},${n4(tb)})*${body}`);
-    }
-    const first = track[0];
-    return `if(lt(${T},${n4(first.t)}),${n4(first.v)},if(gte(${T},${n4(last.t)}),${n4(last.v)},${parts.join('+') || n4(first.v)}))`;
+    return piecewise(pts, T);
   }
   function exprOf(it, k, T) {
     const tr = it.kf && it.kf[k];
-    return tr && tr.length ? expr(tr, getStatic(it, k), T) : n4(getStatic(it, k));
+    // najväčšia odchýlka od náhľadu: poloha 0,02 % obrazu (pod pol pixela), otočenie 0,03°, hlasitosť 0,3 %
+    return tr && tr.length ? expr(tr, getStatic(it, k), T, 60, { rot: 0.03, vol: 0.003 }[k]) : n4(getStatic(it, k));
   }
   /* zmena rýchlosti: keyframy ostanú na tých istých miestach obsahu */
   function scaleTimes(it, f) { for (const tr of Object.values(it.kf || {})) for (const x of tr || []) x.t *= f; }
@@ -180,5 +202,5 @@ window.KF = (function () {
     }
     return [L, R];
   }
-  return { EASES, PROPS, propsOf, propDef, bezier, value, at, set, getStatic, setStatic, scaleTimes, expr, exprOf, animated, anyKf, times, setKey, removeKey, keyAt, moveTime, setEase, shift, split, curveOf };
+  return { EASES, PROPS, propsOf, propDef, bezier, value, at, set, getStatic, setStatic, scaleTimes, expr, exprOf, piecewise, simplify, animated, anyKf, times, setKey, removeKey, keyAt, moveTime, setEase, shift, split, curveOf };
 })();

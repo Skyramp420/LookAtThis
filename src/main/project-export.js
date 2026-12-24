@@ -16,10 +16,11 @@
    Úsek (from = A > 0): graf beží v čase osi, na konci každej vetvy sa orež od A a posunie na 0.
           Položky, ktoré začínajú dávno pred A, sa rovno posunú v zdroji (-ss), aby sa nedekódovalo zbytočne. */
 const { spawn } = require('child_process');
+const FFArgs = require('./ffargs');
 
 const even = x => Math.max(2, Math.round(x / 2) * 2);
 const clamp01 = x => Math.max(0, Math.min(1, Number(x)));
-const spd = x => Math.max(0.25, Math.min(4, Number(x) || 1));
+const spd = x => Math.max(0.1, Math.min(4, Number(x) || 1)); // rovnaký rozsah ako v editore
 const n3 = x => Number(x).toFixed(3);
 const fs = require('fs'), path = require('path');
 /* Farby: nahrávky z grafiky (NVENC z RGB) sú v matici BT.601 a majú to zapísané; export skladal obraz na plátno bez značky,
@@ -63,7 +64,7 @@ function adjFilters(adj, alpha) {
   return f;
 }
 /* výrazy z editora (keyframy): len čísla, t, operátory a funkcie ffmpeg (if, lt, gte, …) — nič iné do filtra nepustíme */
-const safeE = (e, def) => { const s = String(e == null ? def : e).trim(); return /^[0-9a-z_.+\-*/(),\s]*$/i.test(s) && s.length < 60000 ? s : String(def); };
+const safeE = (e, def) => { const s = String(e == null ? def : e).trim(); return /^[0-9a-z_.+\-*/(),\s]*$/i.test(s) && s.length < 400000 ? s : String(def); };
 const isConst = (e, v) => { const n = Number(e); return Number.isFinite(n) && Math.abs(n - v) < 1e-6; };
 function atempo(r) {
   const f = [];
@@ -215,10 +216,13 @@ function buildArgs(job, encArgs, opt = {}) {
   fc.push(`[${v}]${sc}format=yuv420p,${TAG()}[vout]`);
 
   // zvuk: položky → stopy → mix
-  const byLane = new Map();
+  const byLane = new Map(), opened = new Map(); // stopy toho istého úseku klipu čítajú z jedného vstupu (menej otvorených súborov, kratší príkaz)
   audio.map(a => skipAudio(a, A)).forEach((a, k) => {
-    args.push('-ss', n3(a.in), '-t', n3(a.out - a.in), '-i', a.file);
-    const idx = nIn++;
+    const key = [a.file, n3(a.in), n3(a.out - a.in)].join('|'), st = Number(a.stream) || 0;
+    let inp = (opened.get(key) || []).find(x => !x.used.has(st));
+    if (!inp) { args.push('-ss', n3(a.in), '-t', n3(a.out - a.in), '-i', a.file); inp = { idx: nIn++, used: new Set() }; opened.set(key, [...(opened.get(key) || []), inp]); }
+    inp.used.add(st);
+    const idx = inp.idx;
     const r = spd(a.speed), od = a.dur > 0 ? a.dur : (a.out - a.in) / r, F2 = Math.min(0.5, od / 3);
     // dĺžku určuje editor (už obmedzenú na polovicu položky); tu len poistka na dĺžku toho, čo sa naozaj kóduje
     const Fi = a.fadeInD > 0 ? Math.min(a.fadeInD, od) : F2, Fo = a.fadeOutD > 0 ? Math.min(a.fadeOutD, od) : F2;
@@ -272,8 +276,9 @@ function buildArgs(job, encArgs, opt = {}) {
 function run(ffmpeg, args, D, onProgress, ctl) {
   return new Promise(resolve => {
     if (ctl && ctl.cancelled) return resolve({ code: -2, err: 'Zrušené' });
-    let err = '', buf = '';
-    const p = spawn(ffmpeg, args, { windowsHide: true });
+    let err = '', buf = '', f;
+    try { f = FFArgs.fit(args); } catch (e) { return resolve({ code: -3, err: e.message }); }
+    const p = spawn(ffmpeg, f.args, f.opts);
     if (ctl) ctl.track(p);
     p.stdout.on('data', d => {
       buf += d;
@@ -281,8 +286,8 @@ function run(ffmpeg, args, D, onProgress, ctl) {
       if (m) { const us = Number(m[m.length - 1].split('=')[1]); if (onProgress) onProgress(Math.min(1, us / 1e6 / D)); buf = buf.slice(-200); }
     });
     p.stderr.on('data', d => { err = (err + d).slice(-4000); });
-    p.on('error', e => resolve({ code: -1, err: e.message }));
-    p.on('close', code => resolve({ code, err }));
+    p.on('error', e => { f.done(); resolve({ code: -1, err: e.message }); });
+    p.on('close', code => { f.done(); resolve({ code, err }); });
   });
 }
 
@@ -298,7 +303,7 @@ async function exportProject(ffmpeg, job, enc, videoEncArgs, onProgress, ctl) {
   let r;
   for (const [e, hw] of tries) {
     r = await run(ffmpeg, buildArgs(job, videoEncArgs(e), { hw }), OD, onProgress, ctl);
-    if (r.code === 0 || cancelled()) break;
+    if (r.code === 0 || r.code === -3 || cancelled()) break;
   }
   if (cancelled()) throw new Error('Zrušené');
   if (r.code !== 0) throw new Error((String(r.err).trim().split(/\r?\n/).pop()) || 'Export zlyhal');

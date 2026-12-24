@@ -1864,6 +1864,8 @@ async function confirmQuit() {
 async function doQuit() {
   if (!await confirmQuit()) return false;
   quitting = true;
+  // advanced editor ukladá projekt s malým oneskorením → posledné úpravy hneď
+  if (win && !win.isDestroyed()) { try { await Promise.race([win.webContents.executeJavaScript("window.Studio && Studio.flush ? Promise.resolve(Studio.flush()).then(() => 1) : 0"), sleep(3000)]); } catch (e) { } }
   if (!engine) return true;
   engine.closing = true;
   // každý krok zvlášť, nech chyba v jednom nezabráni ostatným; nahrávka nemá časový limit (dlhá sa skladá dlhšie)

@@ -62,6 +62,13 @@ window.Studio = (function () {
     next: '<svg viewBox="0 0 16 16"><path d="M5 3l5 5-5 5M12 3v10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     plus: '<svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
     link: '<svg viewBox="0 0 16 16"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M9 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    tFrame: '<svg viewBox="0 0 16 16"><rect x="2" y="3.2" width="12" height="9.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 9.8V6.2h3.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    tSpeed: '<svg viewBox="0 0 16 16"><path d="M3.4 12.2a6 6 0 1 1 9.2 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M8 9l2.6-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="9.2" r="1.3" fill="currentColor"/></svg>',
+    tColor: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.3a5.7 5.7 0 0 1 0 11.4z" fill="currentColor"/></svg>',
+    tMove: '<svg viewBox="0 0 16 16"><path d="M2.6 12.4C4.6 5 9 9.6 12 4.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="2.2 2.4"/><path d="M12.4 1.6 15 4.2l-2.6 2.6-2.6-2.6z" fill="currentColor"/><circle cx="2.8" cy="12.6" r="1.6" fill="currentColor"/></svg>',
+    tSound: '<svg viewBox="0 0 16 16"><path d="M2.5 6.2v3.6h2.3L8 12.6V3.4L4.8 6.2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M10.4 6.1a2.7 2.7 0 0 1 0 3.8M12.3 4.2a5.4 5.4 0 0 1 0 7.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    tLanes: '<svg viewBox="0 0 16 16"><path d="M4 2.5v11M8 2.5v11M12 2.5v11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="4" cy="6" r="1.8" fill="currentColor"/><circle cx="8" cy="10" r="1.8" fill="currentColor"/><circle cx="12" cy="5" r="1.8" fill="currentColor"/></svg>',
+    tPop: '<svg viewBox="0 0 16 16"><path d="M8 1.8v2.4M8 11.8v2.4M1.8 8h2.4M11.8 8h2.4M3.7 3.7l1.6 1.6M10.7 10.7l1.6 1.6M12.3 3.7l-1.6 1.6M5.3 10.7l-1.6 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
     copy: '<svg viewBox="0 0 20 20"><rect x="6.5" y="6.5" width="10" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13.5 4.5v-.5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 4v7A1.5 1.5 0 0 0 5 12.5h.5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>'
   };
 
@@ -229,7 +236,7 @@ window.Studio = (function () {
             <button type="button" class="st-vz" id="stVz" hidden title="Priblíženie náhľadu (len pre teba, do videa sa nezapíše). Klik = celý obraz.">100 %</button>
             </div>
             <div class="st-trans">
-              <span class="st-tc" id="stTime">00:00.00</span>
+              <span class="st-time"><span class="st-tc" id="stTime">00:00.00</span></span>
               <button class="st-ico" id="stPrev" aria-label="Na začiatok" title="Na začiatok (Home)">${IC.prev}</button>
               <button class="st-ico" id="stFb" aria-label="O snímku späť" title="O snímku späť (←)">${IC.kprev}</button>
               <button class="st-play" id="stPlay" aria-label="Prehrať (medzerník)">${I.play}</button>
@@ -268,13 +275,13 @@ window.Studio = (function () {
           <span class="st-hint" id="stHint"></span>
           <button class="st-ico st-keysb" id="stKeys" title="Klávesové skratky (?)" aria-label="Klávesové skratky">?</button>
           <button class="st-tool${snapOn ? ' on' : ''}" id="stSnap" title="Prichytávanie (N)">${IC.magnet}<span>Prichytávanie</span></button>
-          <input type="range" id="stZoom" min="0" max="100" value="30" aria-label="Priblíženie časovej osi" title="Priblíženie (Ctrl + koliesko)">
+          <input type="range" id="stZoom" min="0" max="100" step="any" value="30" aria-label="Priblíženie časovej osi" title="Priblíženie (Ctrl + koliesko)">
         </div>
         <div class="st-tl" id="stTl">
           <div class="st-heads" id="stHeads"></div>
           <div class="st-scroll" id="stScroll">
             <div class="st-canvas" id="stCanvas">
-              <div class="st-ruler" id="stRuler"></div>
+              <div class="st-ruler" id="stRuler"><div class="st-ticks" id="stTicks"></div></div>
               <div class="st-lanes" id="stLanes"></div>
               <div class="st-iodim" id="stIOdim" hidden><i class="l"></i><i class="r"></i></div>
               <div class="st-snap" id="stSnapLine" hidden></div>
@@ -296,7 +303,7 @@ window.Studio = (function () {
     function fillRange(r) { if (!r) return; const mn = Number(r.min || 0), mx = Number(r.max || 100), v = Number(r.value); r.style.setProperty('--f', String(clamp((v - mn) / ((mx - mn) || 1), 0, 1))); }
     const fillAll = el => $$('input[type=range]', el).forEach(fillRange);
     root.addEventListener('input', e => { if (e.target.matches && e.target.matches('input[type=range]')) fillRange(e.target); }, true);
-    const scroll = q('#stScroll'), canvas = q('#stCanvas'), lanesEl = q('#stLanes'), heads = q('#stHeads'), ruler = q('#stRuler');
+    const scroll = q('#stScroll'), canvas = q('#stCanvas'), lanesEl = q('#stLanes'), heads = q('#stHeads'), ruler = q('#stRuler'), ticks = q('#stTicks');
 
     /* ---------- projekt: stopy ---------- */
     const lane = id => P.lanes.find(l => l.id === id);
@@ -305,6 +312,7 @@ window.Studio = (function () {
       if (!lane('t')) P.lanes.splice(1, 0, { id: 't', kind: 'text', name: 'Text' });
       normalizeLanes();
     }
+    const laneFor = (title, grp = 'v') => lane('a:' + norm(title) + (grp !== 'v' ? '@' + grp : ''));
     /* zvuková stopa klipu: patrí do zvukovej skupiny svojej video stopy (grp = id video stopy) */
     function audioLaneFor(title, music, grp = 'v') {
       const id = music ? 'music' : 'a:' + norm(title) + (grp !== 'v' ? '@' + grp : '');
@@ -631,11 +639,21 @@ window.Studio = (function () {
       const vl = opt.lane && lane(opt.lane) && lane(opt.lane).kind === 'video' ? opt.lane : 'v';
       const v = { id: uid(), lane: vl, kind: 'video', src: s.path, start, in: a, out: b, speed, g, zoom: 1, cx: opt.cx ?? 0.5, cy: 0.5, fadeIn: !!opt.fadeIn, fadeOut: !!opt.fadeOut };
       P.items.push(v);
-      for (const tr of usableTracks(s)) {
-        const l = audioLaneFor(tr.title, false, vl);
+      const trs = usableTracks(s), twice = Mix.doubled(trs.map(x => x.title));
+      for (const tr of trs) {
+        // stopa, ktorú už obsahuje iná (Hra je aj v Systéme), začína stlmená, inak by znela dvakrát; existujúcej stopy sa nedotkneme
+        const isNew = !laneFor(tr.title, vl), l = audioLaneFor(tr.title, false, vl);
+        if (isNew && twice.includes(tr.title)) l.mute = true;
         P.items.push({ id: uid(), lane: l.id, kind: 'audio', src: s.path, ti: tr.i, start, in: a, out: b, speed, g, vol: 1, fadeIn: !!opt.fadeIn, fadeOut: !!opt.fadeOut });
       }
       return v;
+    }
+    /* časť obrazu {x, y, w, h} (0–1 zdroja) vyplní celý rám: použije sa Vyplniť + priblíženie + výrez */
+    function placeRect(v, s, r) {
+      const sw = s.width || 1920, sh = s.height || 1080, k = Math.max(W / (sw * r.w), H / (sh * r.h));
+      v.fit = 'cover'; v.zoom = clamp(k / Math.max(W / sw, H / sh), 1, 4);
+      const kk = v.zoom * Math.max(W / sw, H / sh), at = (c, size, full) => (size * kk - full < 1 ? 0.5 : clamp01((c * size * kk - full / 2) / (size * kk - full)));
+      v.cx = at(r.x + r.w / 2, sw, W); v.cy = at(r.y + r.h / 2, sh, H);
     }
     /* vlož klip na čas `at`; keď by sa prekrýval s iným videom, posuň všetko za ním (ripple) */
     function insertClip(s, at, opt) {
@@ -644,7 +662,7 @@ window.Studio = (function () {
       const hit = vs.find(it => at > it.start + 1e-3 && at < end(it) - 1e-3);
       if (hit) at = end(hit);
       const clash = vs.some(it => it.start < at + D - 1e-3 && end(it) > at + 1e-3);
-      if (clash) for (const it of P.items) if (it.start >= at - 1e-3) { it.start += D; if (it.kind === 'text') it.end += D; }
+      if (clash) { for (const it of P.items) if (it.start >= at - 1e-3) { it.start += D; if (it.kind === 'text') it.end += D; } shiftMarks(at, D); }
       return addClipAt(s, Math.max(0, at), opt);
     }
     const group = it => it.g ? P.items.filter(x => x.g === it.g) : [it];
@@ -655,6 +673,7 @@ window.Studio = (function () {
     /* ---------- história ---------- */
     const snapshot = () => JSON.stringify({ fmt: P.fmt, name: P.name, lanes: P.lanes, items: P.items, io: P.io || null, ranges: P.ranges || [] });
     function commit() {
+      if (snapshot() === lastSnap) return; // nič sa nezmenilo (klik na posuvník, odchod z poľa) → žiadny krok späť
       undo.push(lastSnap); if (undo.length > 120) undo.shift();
       redo.length = 0; lastSnap = snapshot(); persist(); updHist();
     }
@@ -681,10 +700,11 @@ window.Studio = (function () {
     /* projekt sa ukladá sám (súbor v AppData), pri zatvorení hneď */
     function persist(now) {
       clearTimeout(persistT);
-      const go = () => { if (!P.items.length && !opts.projectId && !savedOnce) return; savedOnce = true; api.action('projSave', { id: projectId, data: projData() }).catch(e => console.warn('projSave', e)); };
-      if (now) go(); else persistT = setTimeout(go, 600);
+      const go = () => { if (!P.items.length && !opts.projectId && !savedOnce) return; savedOnce = true; return api.action('projSave', { id: projectId, data: projData() }).catch(e => console.warn('projSave', e)); };
+      if (now) return go(); else persistT = setTimeout(go, 600);
     }
     let savedOnce = false;
+    Studio._flush = () => persist(true); // pri ukončení appky: posledné úpravy hneď na disk
     /* príprava projektu: keď načítanie klipov trvá dlhšie, ukáže sa v náhľade animácia s priebehom */
     let prepT = 0;
     function setLoading(n, total) {
@@ -756,14 +776,21 @@ window.Studio = (function () {
         for (const sg of segs) {
           const sr = src.get(sg.src); if (!sr) continue;
           const v = addClipAt(sr, at, sg);
+          if (sg.rect) { [W, H] = outSize(); placeRect(v, sr, sg.rect); }
           at = end(v);
         }
-        // nastavenie stôp z jednoduchého editora (hlasitosť, vypnuté stopy)
-        for (const mx of input.mixer || []) {
-          if (/^mix/i.test(mx.title || '')) continue;
-          const l = lane('a:' + norm(mx.title)); if (!l) continue;
-          l.vol = mx.vol ?? 1; l.mute = mx.on === false;
+        // nastavenie stôp z jednoduchého editora (hlasitosť, vypnuté stopy, posun).
+        // Mix tu nie je (skladá sa z ostatných stôp): keď v ňom hral Mix, hrajú všetky stopy, z ktorých je zložený.
+        const mxs = input.mixer || [], big = mxs.find(x => Mix.kindOf(x.title || '') === 'mix' && x.on);
+        for (const mx of mxs) {
+          const l = laneFor(mx.title || ''); if (!l) continue;
+          if (big && mx !== big) { l.vol = big.vol ?? 1; l.mute = Mix.doubled(P.lanes.filter(x => x.kind === 'audio' && x.grp === 'v').map(x => x.name)).includes(l.name); }
+          else { l.vol = mx.vol ?? 1; l.mute = mx.on === false; }
+          const off = ((big || mx).off || 0) / 1000;
+          if (off) for (const a of P.items) if (a.lane === l.id && a.start >= base - 1e-3) { a.in = Math.max(0, a.in + off); a.out = Math.max(a.in + 0.1, a.out + off); }
         }
+        if (!opts.projectId && input.t > 0) t = input.t; // hlava ostane na tom istom mieste ako v jednoduchom editore
+        if (input.was45) toast('info', 'Formát 4:5 tu nie je', 'Použil som 9:16, formát zmeníš hore.');
         // text z jednoduchého editora (šípky zatiaľ nie)
         for (const o of input.overlays || []) {
           if (o.type !== 'text' || !String(o.text || '').trim()) continue;
@@ -1378,11 +1405,14 @@ window.Studio = (function () {
       if (t < r.a - 1e-3 || t >= r.b - 0.03) t = r.a;
       play();
     }
+    /* krátka ukážka (prechod, efekt): po čase zastaví, ale len to prehrávanie, ktoré sama spustila */
+    let playNo = 0;
+    function playFor(ms) { play(); const n = playNo; setTimeout(() => { if (playing && playNo === n) pause(); }, ms); }
     function play() {
       if (closed || playing || !P.items.length) return;
       if (pv) closePreview();
       if (t >= duration() - 0.03) t = 0;
-      playing = true; t0 = t; clock0 = performance.now();
+      playing = true; playNo++; t0 = t; clock0 = performance.now();
       q('#stPlay').innerHTML = I.pause; root.classList.add('playing');
       syncMedia(true); tick();
     }
@@ -1406,35 +1436,75 @@ window.Studio = (function () {
        Počas ťahania v inšpektore sa neprekresľuje, aby sa ťahaný prvok nestratil. */
     let inspT = 0, inspHold = false;
     function inspSoon() { clearTimeout(inspT); inspT = setTimeout(() => { if (!closed && !playing && !inspHold && inspIt && P.items.includes(inspIt)) renderInsp(); }, 90); }
-    q('#stInsp').addEventListener('pointerdown', () => { inspHold = true; addEventListener('pointerup', () => setTimeout(() => { inspHold = false; }, 0), { once: true }); }, true);
+    q('#stInsp').addEventListener('pointerdown', () => { inspHold = true; addEventListener('pointerup', () => setTimeout(() => { inspHold = false; const a = document.activeElement; if (a && (a.nodeName === 'BUTTON' || /^(range|checkbox)$/.test(a.type)) && q('#stInsp').contains(a)) a.blur(); }, 0), { once: true }); }, true);
     function updHead(follow) {
       const x = t * pps;
       headEl.style.transform = `translate3d(${x}px,0,0)`;
-      const txt = tc(t); if (timeEl.textContent !== txt) timeEl.textContent = txt;
+      // len hodnota textu (nový textový uzol by každú snímku prepočítal štýly a rozloženie celého editora)
+      const txt = tc(t), tn = timeEl.firstChild; if (tn.data !== txt) tn.data = txt;
       updKeyCtl();
       if (ge) geHead();
       if (fsFill && document.fullscreenElement === stage) { const dd = duration(); fsFill.style.width = (dd ? Math.min(100, t / dd * 100) : 0) + '%'; }
       if (follow) {
-        const vw = scroll.clientWidth;
-        if (x > sx + vw - 40) setSX(x - 80, true);
+        if (x > sx + viewW - 40 && !viewAnim) glideSX(x - 80);
       }
     }
 
     /* ---------- časová os ---------- */
-    function fitZoom() {
+    function fitZoom(smooth) {
       const D = Math.max(10, duration() * 1.08);
-      const vw = Math.max(200, scroll.clientWidth - 20);
-      pps = clamp(vw / D, 2, 400);
-      q('#stZoom').value = String(Math.round(Math.log(pps / 2) / Math.log(200) * 100)); fillRange(q('#stZoom'));
-      renderTimeline();
+      viewW = scroll.clientWidth;
+      const vw = Math.max(200, viewW - 20), p1 = clamp(vw / D, 2, 400);
+      q('#stZoom').value = String(Math.round(Math.log(p1 / 2) / Math.log(200) * 100)); fillRange(q('#stZoom'));
+      // plynule (skratka Z): pevný bod sa vyberie tak, aby os skončila na začiatku
+      if (smooth && !calm() && Math.abs(p1 - pps) > 0.01) { const at = sx / (pps - p1); zoomTo(p1, at, at * p1); return; }
+      stopView(); pps = p1; renderTimeline();
+      if (smooth) setSX(0, true);
     }
     function setZoom(v, anchorX) {
-      const old = pps, ax = anchorX ?? scroll.clientWidth / 2;
-      const at = (sx + ax) / old;
-      pps = clamp(2 * Math.pow(200, v / 100), 2, 400);
-      renderTimeline();
-      setSX(at * pps - ax, true);
+      const ax = anchorX ?? viewW / 2;
+      zoomTo(clamp(2 * Math.pow(200, v / 100), 2, 400), (sx + ax) / pps, ax);
     }
+    /* ---------- pohyb pohľadu na os (priblíženie, posun): cieľ sa len zmení a pohľad k nemu plynulo dobehne ----------
+       Polohy na osi sú v CSS násobky premennej --pps, takže priblíženie nič neprerába: zmení sa jedno číslo a prekreslia plátna. */
+    let viewW = 0, viewAnim = null;
+    function stopView() { if (viewAnim) { cancelAnimationFrame(viewAnim.raf); viewAnim = null; } }
+    function animView(o) {
+      const raf0 = viewAnim && viewAnim.raf; let last = viewAnim ? viewAnim.last : performance.now();
+      if (raf0) cancelAnimationFrame(raf0);
+      viewAnim = { ...o, last, raf: 0 };
+      const step = now => {
+        const a = viewAnim; if (!a || closed) return;
+        const k = 1 - Math.exp(-Math.min(50, Math.max(1, now - a.last)) / a.tau); a.last = now;
+        let fin;
+        if (a.pps != null) {
+          const l = Math.log(a.pps / pps); fin = Math.abs(l) < 0.002;
+          pps = fin ? a.pps : pps * Math.exp(l * k);
+          applyPps(); setSX(a.at * pps - a.ax, true, true);
+        } else {
+          const d = clamp(a.sx, 0, maxSX()) - sx; fin = Math.abs(d) < 0.5;
+          setSX(fin ? sx + d : sx + d * k, true, true);
+        }
+        if (fin) viewAnim = null; else a.raf = requestAnimationFrame(step);
+      };
+      viewAnim.raf = requestAnimationFrame(step);
+    }
+    function zoomTo(p, at, ax) {
+      if (calm()) { stopView(); pps = p; applyPps(); setSX(at * pps - ax, true); return; }
+      animView({ pps: p, at, ax, tau: 55 });
+    }
+    function glideSX(x) { if (calm()) { setSX(x, true); return; } animView({ sx: x, tau: 70 }); }
+    /* zmena mierky: šírka obsahu, premenná pre polohy, hlava a pravítko */
+    function applyPps() {
+      canvas.style.setProperty('--pps', pps + 'px');
+      contentW = Math.ceil(Math.max(duration() + 30, viewW / pps) * pps);
+      canvas.style.width = contentW + 'px';
+      headEl.style.transform = `translate3d(${t * pps}px,0,0)`;
+    }
+    const pxAt = s => `calc(var(--pps) * ${+s.toFixed(5)})`;
+    // vnútri položky v percentách jej dĺžky: pri priblížení sa tak prepočítajú len položky, nie ich obsah
+    const pcAt = (T, it) => `${+(T / (len(it) || 1) * 100).toFixed(4)}%`, pcLen = (d, it) => `max(6px, ${pcAt(d, it)})`;
+    const pxLen = (s, min) => `max(${min}px, calc(var(--pps) * ${+s.toFixed(5)}))`;
     /* ---------- In / Out: úsek na export ----------
        P.io = { a, b } (čas osi); každý koniec môže chýbať (a → 0, b → koniec osi). Je v histórii aj v projekte. */
     let ioShown = false;
@@ -1501,7 +1571,7 @@ window.Studio = (function () {
       rs.forEach((r, i) => {
         const el = document.createElement('div');
         el.className = 'st-rg' + (P.io && P.io.rid === r.id ? ' ed' : '');
-        el.style.left = r.a * pps + 'px'; el.style.width = Math.max(4, (r.b - r.a) * pps) + 'px';
+        el.style.left = pxAt(r.a); el.style.width = pxLen(r.b - r.a, 4);
         el.innerHTML = `<b>${i + 1}</b>`;
         el.title = `Úsek ${i + 1} · ${tShort(r.a)}–${tShort(r.b)} · klik = upraviť, pravý klik = menu`;
         el.addEventListener('pointerdown', e => { e.stopPropagation(); });
@@ -1520,7 +1590,7 @@ window.Studio = (function () {
     function renderIO() {
       renderRanges();
       const io = P.io, has = !!(io && (io.a != null || io.b != null));
-      q('#stIOchip').hidden = !has; q('#stIOdim').hidden = !has;
+      q('#stIOchip').hidden = !has; q('.st-tlbar').classList.toggle('io', has); q('#stIOdim').hidden = !has;
       const old = ruler.querySelector('.st-io'); if (old) old.remove();
       const fresh = has && !ioShown; ioShown = has;
       placeIO();
@@ -1562,32 +1632,26 @@ window.Studio = (function () {
       const a = clamp(io.a ?? 0, 0, D), b = Math.max(a, clamp(io.b ?? D, 0, D));
       q('#stIOlen').textContent = `${tShort(a)} – ${tShort(b)} · ${tc(b - a)}`;
       const dim = q('#stIOdim');
-      dim.firstElementChild.style.width = a * pps + 'px';
-      dim.lastElementChild.style.left = b * pps + 'px';
+      dim.firstElementChild.style.width = pxAt(a);
+      dim.lastElementChild.style.left = pxAt(b);
       const band = ruler.querySelector('.st-io');
-      if (band) { band.style.left = a * pps + 'px'; band.style.width = Math.max(0, (b - a) * pps) + 'px'; }
+      if (band) { band.style.left = pxAt(a); band.style.width = pxAt(Math.max(0, b - a)); }
     }
     function rulerStep() { const want = 90 / pps; return [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find(s => s >= want) || 600; }
     function renderTimeline() {
       marksMemo.clear();
-      const D = Math.max(duration() + 30, scroll.clientWidth / pps);
-      contentW = Math.ceil(D * pps);
-      canvas.style.width = contentW + 'px';
-      setSX(sx, false);
-      const step = rulerStep();
-      let r = '';
-      const lbl = x => step < 1 ? `${Math.floor(x / 60)}:${(x % 60).toFixed(1).padStart(4, '0')}` : tShort(x);
-      for (let x = 0; x <= D + 1e-6; x += step) r += `<span style="left:${x * pps}px">${lbl(x)}</span>`;
-      ruler.innerHTML = r;
+      if (!viewW) viewW = scroll.clientWidth;
+      applyPps();
+      setSX(sx, false, true);
       renderIO();
       const RW = rows();
       const msBtns = (k, id, mute, solo, nm) => `<button class="st-ms${mute ? ' on' : ''}" data-${k}mute="${esc(id)}" title="Stlmiť" aria-label="Stlmiť ${esc(nm)}">M</button><button class="st-ms solo${solo ? ' on' : ''}" data-${k}solo="${esc(id)}" title="Počúvať len toto" aria-label="Sólo ${esc(nm)}">S</button>`;
-      heads.innerHTML = `<div class="st-hr"></div>` + RW.map(r => {
+      Morph(heads, `<div class="st-hr"></div>` + RW.map(r => {
         if (r.grp) {
           const allMute = r.lanes.every(x => x.mute), anySolo = r.lanes.some(x => x.solo), on = r.lanes.some(audible);
-          return `<div class="st-lh grp${on ? '' : ' off'}${r.open ? ' open' : ''}" style="height:${LANE_H.audio}px" data-grp="${esc(r.grp)}" title="${r.lanes.map(x => x.name).join(', ')}">
+          return `<div class="st-lh grp${on ? '' : ' off'}${r.open ? ' open' : ''}" style="height:${LANE_H.audio}px" data-grp="${esc(r.grp)}" title="${esc(r.lanes.map(x => x.name + (x.mute ? ' (stlmené)' : '')).join(', '))}">
             <button type="button" class="st-gx" data-gopen="${esc(r.grp)}" aria-label="${r.open ? 'Zbaliť' : 'Rozbaliť'} stopy" aria-expanded="${r.open}">${IC.chev}</button>
-            <span title="${esc(r.grp === 'v' ? 'Zvuk hlavného videa' : 'Zvuk z ' + ((lane(r.grp) || {}).name || 'vrstvy'))}">${esc(grpName(r.grp))}</span><small>${r.lanes.length}</small>${msBtns('g', r.grp, allMute, anySolo, grpName(r.grp))}</div>`;
+            <span title="${esc(r.grp === 'v' ? 'Zvuk hlavného videa' : 'Zvuk z ' + ((lane(r.grp) || {}).name || 'vrstvy'))}">${esc(grpName(r.grp))}</span><small>${r.lanes.some(x => x.mute) && !allMute ? r.lanes.filter(x => !x.mute).length + '/' : ''}${r.lanes.length}</small>${msBtns('g', r.grp, allMute, anySolo, grpName(r.grp))}</div>`;
         }
         const l = r.lane, h = LANE_H[l.kind];
         if (r.sub) return `<div class="st-lh sub${audible(l) ? '' : ' off'}" style="height:${h}px" data-lane="${esc(l.id)}"><i style="background:${l.c}"></i><span title="${esc(l.name)}">${esc(l.name)}</span>${msBtns('', l.id, l.mute, l.solo, l.name)}</div>`;
@@ -1597,12 +1661,12 @@ window.Studio = (function () {
           <button class="st-ms${l.mute ? ' on' : ''}" data-mute="${esc(l.id)}" title="Stlmiť stopu" aria-label="Stlmiť ${esc(l.name)}">M</button>
           <button class="st-ms solo${l.solo ? ' on' : ''}" data-solo="${esc(l.id)}" title="Počúvať len túto stopu" aria-label="Sólo ${esc(l.name)}">S</button>
         </div>`;
-      }).join('') + `<button type="button" class="st-addlane" id="stAddLane" title="Pridať video vrstvu alebo zvukovú stopu">${IC.trAdd}<span>Stopa</span></button>`;
+      }).join('') + `<button type="button" class="st-addlane" id="stAddLane" title="Pridať video vrstvu alebo zvukovú stopu">${IC.trAdd}<span>Stopa</span></button>`);
       q('#stAddLane').onclick = e => menu(e.currentTarget, [{ label: 'Video stopa (vrstva navrch)', v: 'video' }, { label: 'Textová stopa (viac textov naraz)', v: 'text' }, { label: 'Zvuková stopa', v: 'audio' }], pick => addLane(pick.v));
       // položky sú ľahké DOM prvky (výber, ťahanie, popis); obsah (náhľady, priebeh zvuku) kreslí plátno stopy
-      lanesEl.innerHTML = RW.map(r => r.grp
-        ? `<div class="st-lane audio grp${r.lanes.some(audible) ? '' : ' off'}" style="height:${LANE_H.audio}px" data-grp="${esc(r.grp)}"><canvas class="st-lc"></canvas>${blocks(r.grp).map(blockHtml).join('')}</div>`
-        : `<div class="st-lane ${r.lane.kind}${r.sub ? ' sub' : ''}${r.lane.kind === 'audio' && !audible(r.lane) ? ' off' : ''}" style="height:${LANE_H[r.lane.kind]}px" data-lane="${esc(r.lane.id)}"><canvas class="st-lc"></canvas>${itemsOn(r.lane.id).map(itemHtml).join('')}${r.lane.kind === 'video' ? transMarks(r.lane.id) : ''}</div>`).join('');
+      Morph(lanesEl, RW.map(r => r.grp
+        ? `<div class="st-lane audio grp${r.lanes.some(audible) ? '' : ' off'}" style="height:${LANE_H.audio}px" data-grp="${esc(r.grp)}"><canvas class="st-lc" data-keep></canvas>${blocks(r.grp).map(blockHtml).join('')}</div>`
+        : `<div class="st-lane ${r.lane.kind}${r.sub ? ' sub' : ''}${r.lane.kind === 'audio' && !audible(r.lane) ? ' off' : ''}" style="height:${LANE_H[r.lane.kind]}px" data-lane="${esc(r.lane.id)}"><canvas class="st-lc" data-keep></canvas>${itemsOn(r.lane.id).map(itemHtml).join('')}${r.lane.kind === 'video' ? transMarks(r.lane.id) : ''}</div>`).join(''));
       $$('[data-gopen]', heads).forEach(b => b.onclick = () => toggleGroup(b.dataset.gopen));
       $$('.st-lh.grp', heads).forEach(h => h.ondblclick = e => { if (!e.target.closest('button')) toggleGroup(h.dataset.grp); });
       const grpLanes = g => P.lanes.filter(x => x.grp === g);
@@ -1629,39 +1693,49 @@ window.Studio = (function () {
     /* značky na strihoch medzi susednými klipmi: klik = prechod */
     function transMarks(laneId) {
       return itemsOn(laneId).filter(B => prevAdj(B)).map(B => {
-        const tr = transOf(B), on = !!tr, w = on ? tr.d * pps : 0;
+        const tr = transOf(B), on = !!tr, w = on ? tr.d : 0;
         // úchyty na okrajoch pásu prechodu: ťahaním sa prechod predĺži alebo skráti (vždy súmerne okolo strihu)
-        const hx = on ? Math.max(w / 2, 12) : 0;
-        const grips = on ? `<i class="st-trh l" data-tb="${B.id}" style="left:${B.start * pps - hx}px" title="Ťahaj: dĺžka prechodu"></i><i class="st-trh r" data-tb="${B.id}" style="left:${B.start * pps + hx}px" title="Ťahaj: dĺžka prechodu"></i>` : '';
-        return `<div class="st-trw${on ? ' on' : ''}${trSel === B.id ? ' sel' : ''}" data-tw="${B.id}" style="left:${B.start * pps}px;width:${w}px"></div>${grips}<button type="button" class="st-tr${on ? ' on' : ''}${trSel === B.id ? ' sel' : ''}" data-tb="${B.id}" style="left:${B.start * pps}px" title="${on ? 'Prechod: ' + TRANS[tr.type].l : 'Pridať prechod'}" aria-label="Prechod">${on ? IC.trOn : IC.trAdd}</button>`;
+        const hx = pxLen(w / 2, 12), x0 = pxAt(B.start);
+        const grips = on ? `<i class="st-trh l" data-key="${B.id}l" data-tb="${B.id}" style="left:calc(${x0} - ${hx})" title="Ťahaj: dĺžka prechodu"></i><i class="st-trh r" data-key="${B.id}r" data-tb="${B.id}" style="left:calc(${x0} + ${hx})" title="Ťahaj: dĺžka prechodu"></i>` : '';
+        return `<div class="st-trw${on ? ' on' : ''}${trSel === B.id ? ' sel' : ''}" data-tw="${B.id}" style="left:${x0};width:${pxAt(w)}"></div>${grips}<button type="button" class="st-tr${on ? ' on' : ''}${trSel === B.id ? ' sel' : ''}" data-key="${B.id}b" data-tb="${B.id}" style="left:${x0}" title="${on ? 'Prechod: ' + TRANS[tr.type].l : 'Pridať prechod'}" aria-label="Prechod">${on ? IC.trOn : IC.trAdd}</button>`;
       }).join('');
     }
     /* blok zbalenej zvukovej skupiny: vyzerá ako jedna položka, nesie všetky stopy klipu */
     function blockHtml(b) {
-      const it = b.items[0], x = b.start * pps, w = Math.max(3, (b.end - b.start) * pps);
+      const it = b.items[0], x = pxAt(b.start), w = pxLen(b.end - b.start, 3);
       const off = it.src && offline.has(it.src), on = b.items.some(i => sel.has(i.id));
-      const fades = `${it.fadeIn ? `<i class="fi" style="width:${Math.max(6, fadeD(it, 'In') * pps)}px"></i>` : ''}${it.fadeOut ? `<i class="fo" style="width:${Math.max(6, fadeD(it, 'Out') * pps)}px"></i>` : ''}`;
+      const fades = `${it.fadeIn ? `<i class="fi" style="width:${pcLen(fadeD(it, 'In'), it)}"></i>` : ''}${it.fadeOut ? `<i class="fo" style="width:${pcLen(fadeD(it, 'Out'), it)}"></i>` : ''}`;
       const names = b.items.map(i => (lane(i.lane) || {}).name).filter(Boolean).join(', ');
-      return `<div class="st-item audio blk${on ? ' sel' : ''}${off ? ' offline' : ''}" data-id="${it.id}" data-blk="${b.items.map(i => i.id).join(',')}" style="left:${x}px;width:${w}px" title="${esc(names)} · Alt + klik = len zvuk, dvojklik na hlavičku = rozbaliť">${fades}<span class="st-il">${off ? 'Chýba' : ''}</span><b class="st-e l"></b><b class="st-e r"></b></div>`;
+      return `<div class="st-item audio blk${on ? ' sel' : ''}${off ? ' offline' : ''}" data-id="${it.id}" data-blk="${b.items.map(i => i.id).join(',')}" style="left:${x};width:${w}" title="${esc(names)} · Alt + klik = len zvuk, dvojklik na hlavičku = rozbaliť">${fades}<span class="st-il">${off ? 'Chýba' : ''}</span><b class="st-e l"></b><b class="st-e r"></b></div>`;
     }
     function itemHtml(it) {
-      const x = it.start * pps, w = Math.max(3, len(it) * pps);
+      const x = pxAt(it.start), w = pxLen(len(it), 3);
       const s = src.get(it.src), l = lane(it.lane);
       let label = '';
       const off = it.src && offline.has(it.src);
       if (it.kind === 'video') label = (off ? 'Chýba: ' : '') + srcName(it.src) + (ramped(it) ? ' · speed ramp' : sp(it) !== 1 ? ` · ${String(sp(it)).replace('.', ',')}×` : '');
       else if (it.kind === 'audio') label = off ? 'Chýba' : l && l.music ? srcName(it.src) || 'Hudba' : '';
       else label = String(it.text || '').replace(/\n/g, ' ') || 'Text';
-      const fades = `${it.fadeIn ? `<i class="fi" style="width:${Math.max(6, fadeD(it, 'In') * pps)}px"></i>` : ''}${it.fadeOut ? `<i class="fo" style="width:${Math.max(6, fadeD(it, 'Out') * pps)}px"></i>` : ''}`;
-      const kfs = kTimes(it).map(T => `<i class="st-kfd${kfSel && kfSel.id === it.id && Math.abs(kfSel.t - T) < 1 / 120 ? ' on' : ''}" data-kt="${T}" style="left:${T * pps}px" title="Keyframe ${tc(it.start + T)} · ťahaj pre posun, klik = skok"></i>`).join('');
+      const fades = `${it.fadeIn ? `<i class="fi" style="width:${pcLen(fadeD(it, 'In'), it)}"></i>` : ''}${it.fadeOut ? `<i class="fo" style="width:${pcLen(fadeD(it, 'Out'), it)}"></i>` : ''}`;
+      const kfs = kTimes(it).map(T => `<i class="st-kfd${kfSel && kfSel.id === it.id && Math.abs(kfSel.t - T) < 1 / 120 ? ' on' : ''}" data-kt="${T}" style="left:${pcAt(T, it)}" title="Keyframe ${tc(it.start + T)} · ťahaj pre posun, klik = skok"></i>`).join('');
       const ld = loadingIds.has(it.id);
       if (ld) label = srcName(it.src);
-      const mks = markTimes(it).map(T => `<i class="st-mk" style="left:${T * pps}px" title="Značka z nahrávania · ↑ ↓ skáče po značkách a strihoch"></i>`).join('');
-      return `<div class="st-item ${it.kind}${sel.has(it.id) ? ' sel' : ''}${kfs ? ' haskf' : ''}${off ? ' offline' : ''}${ld ? ' loading' : ''}" data-id="${it.id}" style="left:${x}px;width:${w}px"${off ? ` title="Súbor sa nedá otvoriť: ${esc(it.src)}"` : ''}>${fades}<span class="st-il">${esc(label)}</span>${mks}${kfs}<b class="st-e l"></b><b class="st-e r"></b></div>`;
+      const mks = markTimes(it).map(T => `<i class="st-mk" style="left:${pcAt(T, it)}" title="Značka z nahrávania · ↑ ↓ skáče po značkách a strihoch"></i>`).join('');
+      return `<div class="st-item ${it.kind}${sel.has(it.id) ? ' sel' : ''}${kfs ? ' haskf' : ''}${off ? ' offline' : ''}${ld ? ' loading' : ''}" data-id="${it.id}" style="left:${x};width:${w}"${off ? ` title="Súbor sa nedá otvoriť: ${esc(it.src)}"` : ''}>${fades}<span class="st-il">${esc(label)}</span>${mks}${kfs}<b class="st-e l"></b><b class="st-e r"></b></div>`;
     }
     /* kreslenie obsahu stôp: len viditeľná časť (šírka okna), takže zoom ani dĺžka nič nestoja */
     let drawQ = 0;
     function requestDraw() { if (!drawQ && !closed) drawQ = requestAnimationFrame(() => { drawQ = 0; drawLanes(); }); }
+    /* pravítko: len popisky okolo viditeľnej časti (hodinový záznam pri veľkom priblížení by ich mal tisíce) */
+    let rulerSig = '';
+    function drawRuler() {
+      const step = rulerStep(), page = Math.max(1, Math.ceil(viewW / pps / step)), p0 = Math.floor(sx / pps / step / page);
+      const a = Math.max(0, (p0 - 1) * page), b = Math.min(Math.floor(contentW / pps / step), (p0 + 3) * page);
+      const sig = `${step}|${a}|${b}`; if (sig === rulerSig) return; rulerSig = sig;
+      const lbl = x => step < 1 ? `${Math.floor(x / 60)}:${(x % 60).toFixed(1).padStart(4, '0')}` : tShort(x);
+      let r = ''; for (let i = a; i <= b; i++) r += `<span data-key="${i * step}" style="left:${pxAt(i * step)}">${lbl(i * step)}</span>`;
+      Morph(ticks, r);
+    }
     const themeC = {};
     let themeKey = '';
     function readTheme() {
@@ -1685,7 +1759,7 @@ window.Studio = (function () {
       const step = () => {
         if (!glide || closed) return;
         const p = Math.min(1, (performance.now() - glide.t0) / glide.D);
-        for (const [id, b] of glide.from) { const it = P.items.find(i => i.id === id); if (it) nodesOf(id).forEach(n => { if (!n.dataset.blk) n.style.left = dispStart(it) * pps + 'px'; }); }
+        for (const [id, b] of glide.from) { const it = P.items.find(i => i.id === id); if (it) nodesOf(id).forEach(n => { if (!n.dataset.blk) n.style.left = pxAt(dispStart(it)); }); }
         drawLanes();
         if (p < 1) requestAnimationFrame(step); else { glide = null; drawLanes(); }
       };
@@ -1700,7 +1774,8 @@ window.Studio = (function () {
     function drawLanes() {
       if (closed) return;
       readTheme();
-      const x0 = sx, vw = Math.max(1, scroll.clientWidth - 16), dpr = devicePixelRatio || 1;
+      drawRuler();
+      const x0 = sx, vw = Math.max(1, viewW - 16), dpr = devicePixelRatio || 1;
       const t0v = x0 / pps, t1v = (x0 + vw) / pps;
       for (const laneEl of lanesEl.children) {
         if (laneEl.dataset.grp) { drawGroup(laneEl, x0, vw, dpr, t0v, t1v); continue; }
@@ -1795,10 +1870,13 @@ window.Studio = (function () {
           const its = n.dataset.blk.split(',').map(id => P.items.find(i => i.id === id)).filter(Boolean);
           if (!its.some(i => ids.has(i.id))) continue;
           const a = Math.min(...its.map(i => i.start)), b = Math.max(...its.map(end));
-          n.style.left = a * pps + 'px'; n.style.width = Math.max(3, (b - a) * pps) + 'px';
+          n.style.left = pxAt(a); n.style.width = pxLen(b - a, 3);
         } else if (ids.has(n.dataset.id)) {
           const m = P.items.find(i => i.id === n.dataset.id); if (!m) continue;
-          n.style.left = m.start * pps + 'px'; n.style.width = Math.max(3, len(m) * pps) + 'px';
+          n.style.left = pxAt(m.start); n.style.width = pxLen(len(m), 3);
+          // pri oreze sa mení dĺžka, obsah má ostať na svojom mieste
+          for (const c of n.querySelectorAll('.st-kfd')) c.style.left = pcAt(Number(c.dataset.kt), m);
+          const fi = n.querySelector('.fi'), fo = n.querySelector('.fo'); if (fi) fi.style.width = pcLen(fadeD(m, 'In'), m); if (fo) fo.style.width = pcLen(fadeD(m, 'Out'), m);
         }
       }
     }
@@ -1837,7 +1915,7 @@ window.Studio = (function () {
       if (kd) {
         trSel = null;
         const T0 = Number(kd.dataset.kt);
-        sel = new Set([it.id]); kfSel = { id: it.id, t: T0 };
+        sel = new Set([it.id]); kfSel = { id: it.id, t: T0 }; showKeyTopic(it, T0);
         renderTimelineSel(); seek(it.start + T0, false);
         $$('.st-kfd', lanesEl).forEach(x => x.classList.toggle('on', x === kd));
         const x0 = e.clientX; let cur = T0, moved = false;
@@ -1848,7 +1926,7 @@ window.Studio = (function () {
           moved = true;
           const sn = snapTo(it.start + nt, [t, ...snapPoints(new Set([it.id]))], ev.altKey); nt = clamp(sn.t - it.start, 0, len(it));
           if (others.some(x => Math.abs(x - nt) < 1 / 60)) return; // nespájaj s iným keyframom
-          KF.moveTime(it, cur, nt); cur = nt; kfSel.t = nt; kd.dataset.kt = nt; kd.style.left = nt * pps + 'px';
+          KF.moveTime(it, cur, nt); cur = nt; kfSel.t = nt; kd.dataset.kt = nt; kd.style.left = pcAt(nt, it);
           seek(it.start + nt, false);
         };
         const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); if (moved) { commit(); renderTimeline(); } renderInsp(); };
@@ -2100,7 +2178,7 @@ window.Studio = (function () {
       renderTimeline(); renderInsp(); drawFrame();
     }
     scroll.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || e.target.closest('.st-lane, .st-ruler, .st-head, .st-io, .st-rg')) return;
+      if (e.button !== 0 || !e.target.isConnected || e.target.closest('.st-lane, .st-ruler, .st-head, .st-io, .st-rg')) return;
       if (!e.shiftKey) clearSel();
     });
     q('#stHeads').addEventListener('pointerdown', e => { if (e.button === 0 && !e.target.closest('button, .st-lh')) clearSel(); });
@@ -2132,33 +2210,37 @@ window.Studio = (function () {
     stage.addEventListener('drop', e => { frame.classList.remove('drop'); const p = e.dataTransfer.getData('text/x-lat-clip'); if (!p) return; e.preventDefault(); const c = lib().find(x => x.path === p) || { path: p }; addFromPath(c, Math.max(0, ...itemsOn('v').map(end))); });
 
     scroll.addEventListener('wheel', e => {
-      if (e.ctrlKey) { e.preventDefault(); const z = Number(q('#stZoom').value) - Math.sign(e.deltaY) * 6; q('#stZoom').value = String(clamp(z, 0, 100)); fillRange(q('#stZoom')); setZoom(clamp(z, 0, 100), e.clientX - scroll.getBoundingClientRect().left); return; }
+      if (e.ctrlKey) { e.preventDefault(); const z = Number(q('#stZoom').value) - (Math.abs(e.deltaY) >= 40 ? Math.sign(e.deltaY) * 6 : e.deltaY * 0.25); q('#stZoom').value = String(clamp(z, 0, 100)); fillRange(q('#stZoom')); setZoom(clamp(z, 0, 100), e.clientX - scroll.getBoundingClientRect().left); return; }
       // koliesko = hore/dole medzi stopami; Alt (alebo Shift, alebo bočný posun touchpadu) = do strán v čase
       const side = Math.abs(e.deltaX) > Math.abs(e.deltaY);
       if (!e.altKey && !e.shiftKey && !side) return; // zvislý posun nechá prehliadač (plynulý)
       const d = side ? e.deltaX : e.deltaY;
       if (!d) return;
       e.preventDefault();
-      setSX(sx + d * (e.deltaMode === 1 ? 30 : 1), true);
+      const dx = d * (e.deltaMode === 1 ? 30 : 1);
+      // zárez kolieska = plynulý posun (ďalšie zárezy sa pripočítajú k cieľu), touchpad = priamo pod prstami
+      if (Math.abs(dx) >= 60) glideSX(clamp((viewAnim && viewAnim.sx != null ? viewAnim.sx : sx) + dx, 0, maxSX())); else setSX(sx + dx, true);
     }, { passive: false });
     scroll.addEventListener('scroll', () => { heads.scrollTop = scroll.scrollTop; });
     /* vlastný posun osi do strán: jedno miesto, ktoré posunie obsah, plátna stôp aj posuvník naraz (žiadne zaostávanie) */
-    let sx = 0, contentW = 0;
-    function setSX(v, drawNow) {
-      const vw = scroll.clientWidth;
-      sx = clamp(v, 0, Math.max(0, contentW - vw + 20));
+    let sx = 0, contentW = 0, barW = 0;
+    const maxSX = () => Math.max(0, contentW - viewW + 20);
+    function setSX(v, drawNow, keepAnim) {
+      if (!keepAnim) stopView();
+      const vw = viewW;
+      sx = clamp(v, 0, maxSX());
       canvas.style.transform = `translate3d(${-sx}px,0,0)`;
       const bar = q('#stHbar'), th = bar.firstElementChild;
       const frac = contentW > 0 ? Math.min(1, vw / contentW) : 1;
       bar.classList.toggle('hide', frac >= 0.999);
-      const bw = bar.clientWidth;
+      const bw = barW || (barW = bar.clientWidth);
       th.style.width = Math.max(30, frac * bw) + 'px';
       th.style.transform = `translate3d(${contentW > vw ? sx / (contentW - vw + 20) * (bw - Math.max(30, frac * bw)) : 0}px,0,0)`;
       if (drawNow) drawLanes(); else requestDraw();
     }
     q('#stHbar').addEventListener('pointerdown', e => {
       const bar = e.currentTarget, th = bar.firstElementChild, r = bar.getBoundingClientRect();
-      const tw = th.getBoundingClientRect().width, range = r.width - tw, maxSx = Math.max(1, contentW - scroll.clientWidth + 20);
+      const tw = th.getBoundingClientRect().width, range = r.width - tw, maxSx = Math.max(1, maxSX());
       let grab = e.target === th ? e.clientX - th.getBoundingClientRect().left : tw / 2;
       const go = ev => setSX(clamp((ev.clientX - r.left - grab) / Math.max(1, range), 0, 1) * maxSx, true);
       go(e); bar.setPointerCapture(e.pointerId); th.classList.add('on');
@@ -2200,7 +2282,8 @@ window.Studio = (function () {
         // zavri medzeru: posuň všetko za vymazaným o jeho dĺžku, ak tam nič iné nie je
         const gap = span.e - span.s;
         const blocked = P.items.some(i => i.start < span.e - 1e-3 && end(i) > span.s + 1e-3);
-        if (!blocked) for (const i of P.items) if (i.start >= span.e - 1e-3) { i.start -= gap; if (i.kind === 'text') i.end -= gap; }
+        if (!blocked) { for (const i of P.items) if (i.start >= span.e - 1e-3) { i.start -= gap; if (i.kind === 'text') i.end -= gap; } shiftMarks(span.e, -gap); }
+        else hint('Odstránené · medzera ostala, na inej stope v tom čase niečo je');
       }
       sel.clear();
       dropUnusedLanes();
@@ -2216,7 +2299,7 @@ window.Studio = (function () {
       const free = tLanes().reverse().find(l => !busy(l.id));
       if (free) it.lane = free.id;
       else { const clash = busy('t'); it.start = clash.end; it.end = it.start + 3; const c2 = busy('t'); if (c2) { it.start = Math.max(0, ...itemsOn('t').map(o => o.end)); it.end = it.start + 3; } }
-      P.items.push(it); sel = new Set([it.id]); tab = 'text';
+      P.items.push(it); sel = new Set([it.id]); tab = 'text'; topics.text = 'text';
       commit(); renderTimeline(); renderInsp(); txtDrawn = true; drawFrame(); flashItem(it.id);
       setTimeout(() => { const ta = q('#stTxtIn'); if (ta) { ta.focus(); ta.select(); } }, 60);
     }
@@ -2278,7 +2361,7 @@ window.Studio = (function () {
       const s0 = Math.min(...items.map(i => i.start)), e0 = Math.max(...items.map(end)), L = e0 - s0;
       const lanesHit = new Set(items.map(i => i.lane));
       const clash = P.items.some(o => !set.has(o) && lanesHit.has(o.lane) && o.start < e0 + L - 1e-3 && end(o) > e0 + 1e-3);
-      if (clash) for (const o of P.items) if (o.start >= e0 - 1e-3) { o.start += L; if (o.kind === 'text') o.end += L; }
+      if (clash) { for (const o of P.items) if (o.start >= e0 - 1e-3) { o.start += L; if (o.kind === 'text') o.end += L; } shiftMarks(e0, L); }
       const gmap = new Map(), added = [];
       for (const it of items) {
         const c = { ...clone(it), id: uid(), start: it.start + L }; delete c.tin; // hlboká kópia (inak by zmena pohybu na kópii menila aj originál)
@@ -2328,12 +2411,12 @@ window.Studio = (function () {
       }
       const moving = new Set(added), shiftAll = (list, d) => { for (const m of list) { m.start += d; if (m.kind === 'text') m.end += d; } };
       const clashNow = () => added.some(c => itemsOn(c.lane).some(o => !moving.has(o) && o.start < end(c) - 1e-3 && end(o) > c.start + 1e-3));
-      const mainV = added.filter(c => c.lane === 'v');
+      const mainV = added.filter(c => c.lane === 'v'); let mk = null;
       if (mainV.length) {
         const others = itemsOn('v').filter(o => !moving.has(o)), first = Math.min(...mainV.map(c => c.start));
         const hit = others.find(o => first > o.start + 1e-3 && first < end(o) - 1e-3);
         if (hit) shiftAll(added, end(hit) - first); // hlava vnútri klipu → vlož za neho
-        if (clashNow()) { const s1 = Math.min(...added.map(c => c.start)), L = Math.max(...added.map(end)) - s1; shiftAll(P.items.filter(o => !moving.has(o) && o.start >= s1 - 1e-3), L); }
+        if (clashNow()) { const s1 = Math.min(...added.map(c => c.start)), L = Math.max(...added.map(end)) - s1; shiftAll(P.items.filter(o => !moving.has(o) && o.start >= s1 - 1e-3), L); mk = [s1, L]; }
       }
       if (clashNow() && !placeFree(moving)) {
         P.items = P.items.filter(i => !moving.has(i)); dropUnusedLanes();
@@ -2342,6 +2425,7 @@ window.Studio = (function () {
       }
       // zdroje z iného projektu sa načítajú popri tom (položky sú na osi hneď)
       for (const m of clipboard.sources) if (!src.has(m.path)) { known.set(m.path, { ...(known.get(m.path) || {}), ...m }); loadSource(m, m.music).then(() => { if (!closed) renderAll(); }, () => { if (!closed) renderTimeline(); }); }
+      if (mk) shiftMarks(...mk);
       sel = new Set(added.filter(x => x.kind !== 'audio' || !added.some(y => y.g === x.g && y.kind === 'video')).map(x => x.id));
       tab = tabFor(added.find(x => sel.has(x.id)) || added[0]);
       commit(); renderAll(); glideFrom(before0);
@@ -2350,6 +2434,13 @@ window.Studio = (function () {
     }
     /* posun všetkého od času `from` doľava o d (zavretie medzery). Buď sa posunú všetky stopy, alebo nič,
        aby sa zvuk nerozišiel s videom; false = na niektorej stope by sa položky prekryli. */
+    /* In/Out a uložené úseky patria k záberu: keď sa os za nimi posunie, posunú sa tiež (d < 0 = zavretá medzera pred `from`) */
+    function shiftMarks(from, d) {
+      const f = x => x == null ? x : x >= from - 1e-3 ? x + d : d < 0 && x > from + d ? from + d : x;
+      for (const r of [P.io, ...(P.ranges || [])]) if (r) { r.a = f(r.a); r.b = f(r.b); }
+      P.ranges = (P.ranges || []).filter(r => r.b - r.a >= 0.1); // celý úsek bol v odstránenej časti
+      if (P.io && P.io.a != null && P.io.b != null && P.io.b - P.io.a < 0.1) P.io = null;
+    }
     function rippleLeft(from, d, skip = new Set()) {
       if (!(d > 1e-3)) return true;
       const go = P.items.filter(i => !skip.has(i) && i.start >= from - 1e-3), goSet = new Set(go);
@@ -2358,6 +2449,7 @@ window.Studio = (function () {
         if (m.start - d < lim - 1e-3) return false;
       }
       for (const m of go) { m.start -= d; if (m.kind === 'text') m.end -= d; }
+      shiftMarks(from, -d);
       return true;
     }
     /* strih po hlavu so zavretím medzery (Q = odreže začiatok klipu po hlavu, W = koniec od hlavy):
@@ -2419,7 +2511,7 @@ window.Studio = (function () {
     }
     function jumpEdit(dir) {
       const pts = editPoints(), x = dir < 0 ? pts.filter(v => v < t - 0.02).pop() : pts.find(v => v > t + 0.02);
-      if (x != null) { seek(x); const hx = t * pps; if (hx < sx + 20 || hx > sx + scroll.clientWidth - 40) setSX(hx - scroll.clientWidth / 2, true); }
+      if (x != null) { seek(x); const hx = t * pps; if (hx < sx + 20 || hx > sx + viewW - 40) glideSX(hx - viewW / 2); }
     }
 
     /* zvuk, ktorý patrí k videu (rovnaký klip, rovnaký čas), ale bol odpojený */
@@ -2504,7 +2596,7 @@ window.Studio = (function () {
       const at = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY, width: 0, height: 0 }), contains: () => false, classList: { contains: () => false, add() { }, remove() { } } };
       menu(at, items, pick => {
         const v = pick.v;
-        if (v === 'edit') { tab = 'text'; renderInsp(); setTimeout(() => { const ta = q('#stTxtIn'); if (ta) { ta.focus(); ta.select(); } }, 30); }
+        if (v === 'edit') { tab = 'text'; topics.text = 'text'; renderInsp(); setTimeout(() => { const ta = q('#stTxtIn'); if (ta) { ta.focus(); ta.select(); } }, 30); }
         else if (v === 'split') splitAt(t);
         else if (v === 'dup') duplicateSel();
         else if (v === 'copy') copySel(false);
@@ -2544,9 +2636,9 @@ window.Studio = (function () {
       let moved = false;
       const paint = () => {
         const tr = transOf(B); if (!tr) return;
-        const w = tr.d * pps, hx = Math.max(w / 2, 12);
-        for (const n of lanesEl.querySelectorAll(`.st-trw[data-tw="${bid}"]`)) n.style.width = w + 'px';
-        for (const n of lanesEl.querySelectorAll(`.st-trh[data-tb="${bid}"]`)) n.style.left = B.start * pps + (n.classList.contains('l') ? -hx : hx) + 'px';
+        const hx = pxLen(tr.d / 2, 12);
+        for (const n of lanesEl.querySelectorAll(`.st-trw[data-tw="${bid}"]`)) n.style.width = pxAt(tr.d);
+        for (const n of lanesEl.querySelectorAll(`.st-trh[data-tb="${bid}"]`)) n.style.left = `calc(${pxAt(B.start)} ${n.classList.contains('l') ? '-' : '+'} ${hx})`;
         const r = q('#stTd'); if (r) { r.value = tr.d; fillRange(r); const v = r.closest('.st-f').querySelector('.st-tc'); if (v) v.textContent = tr.d.toFixed(2).replace('.', ',') + ' s'; }
       };
       const move = ev => {
@@ -2575,16 +2667,16 @@ window.Studio = (function () {
     }
     function previewTrans(B) {
       const tr = transOf(B); if (!tr) return;
-      seek(Math.max(0, tr.w0 - 0.6)); play();
-      setTimeout(() => { if (playing) pause(); }, (tr.d + 1.2) * 1000);
+      if (playing) pause();
+      seek(Math.max(0, tr.w0 - 0.6)); playFor((tr.d + 1.2) * 1000);
     }
     function transPanel() {
       const B = P.items.find(i => i.id === trSel); if (!B) return '<p class="st-note">Prechod nie je k dispozícii.</p>';
       const tr = transOf(B), cur = tr ? tr.type : null;
       const d = tr ? tr.d : 0.5, maxD = Math.min(2, len(B) * 0.9, prevAdj(B) ? len(prevAdj(B)) * 0.9 : 2);
-      return `<div class="st-ih"><b>Prechod</b><span>Strih v ${tc(B.start)} · ${esc((src.get(prevAdj(B).src) || {}).name || 'klip')} → ${esc((src.get(B.src) || {}).name || 'klip')}</span></div>
+      return `<div class="st-ih"><b>Prechod</b><span>${tc(B.start)}</span></div>
         <div class="st-trg">${Object.entries(TRANS).map(([k, x]) => `<button type="button" class="st-trc${cur === k ? ' on' : ''}" data-tt="${k}"><i class="st-trp tp-${k}"><b></b><em></em></i><span>${x.l}</span></button>`).join('')}</div>
-        ${tr ? `<div class="st-f"><div class="st-row"><label class="lbl" for="stTd">Dĺžka</label><span class="st-tc">${d.toFixed(2).replace('.', ',')} s</span></div><input type="range" id="stTd" min="0.1" max="${maxD.toFixed(2)}" step="0.05" value="${d}"></div>
+        ${tr ? `${card(slide('Dĺžka', d, d.toFixed(2).replace('.', ',') + ' s', 'id="stTd"', { min: 0.1, max: maxD.toFixed(2), step: 0.05 }))}
         <div class="st-row2"><button type="button" class="btn" data-ta="play">${I.play}<span>Prehrať</span></button><button type="button" class="btn danger" data-ta="del">Odstrániť</button></div>
         ${TRANS[cur].ov ? `<p class="st-note sm">Pri prelínaní a posunoch klipy pokračujú za strihom. Keď za strihom nie je záber, podrží sa posledná snímka.</p>` : ''}`
         : `<p class="st-note">Vyber druh prechodu. Pri prejdení myšou ukážka ukáže, ako vyzerá.</p>`}`;
@@ -2594,7 +2686,7 @@ window.Studio = (function () {
       $$('[data-tt]', el).forEach(b => b.onclick = () => { setTrans(B, b.dataset.tt); previewTrans(B); });
       const r = el.querySelector('#stTd');
       if (r) {
-        r.oninput = () => { B.tin.d = Number(r.value); const v = el.querySelector('.st-tc'); if (v) v.textContent = Number(r.value).toFixed(2).replace('.', ',') + ' s'; requestDraw(); if (!playing) syncMedia(true); };
+        r.oninput = () => { B.tin.d = Number(r.value); const v = r.parentElement.querySelector('.st-tc'); if (v) v.textContent = Number(r.value).toFixed(2).replace('.', ',') + ' s'; requestDraw(); if (!playing) syncMedia(true); };
         r.onchange = () => { commit(); renderTimeline(); };
       }
       const pl = el.querySelector('[data-ta=play]'); if (pl) pl.onclick = () => previewTrans(B);
@@ -2602,7 +2694,7 @@ window.Studio = (function () {
     }
     /* ---------- speed ramp: predvoľby ---------- */
     const RAMPS = [
-      { id: 'none', l: 'Bez rampu' },
+      { id: 'none', l: 'Rovnaká' },
       { id: 'slowHead', l: 'Spomalenie na hlave' },
       { id: 'hero', l: 'Hrdina' },
       { id: 'montage', l: 'Montáž' },
@@ -2615,7 +2707,7 @@ window.Studio = (function () {
       const nd = end(it), delta = nd - oldEnd; if (Math.abs(delta) < 1e-3) return;
       const grp = new Set(group(it));
       const adj = P.items.some(o => !grp.has(o) && o.kind === 'video' && Math.abs(o.start - oldEnd) < 0.04);
-      if (delta > 0 || adj) for (const o of P.items) if (!grp.has(o) && o.start >= oldEnd - 0.04) { o.start += delta; if (o.kind === 'text') o.end += delta; }
+      if (delta > 0 || adj) { for (const o of P.items) if (!grp.has(o) && o.start >= oldEnd - 0.04) { o.start += delta; if (o.kind === 'text') o.end += delta; } shiftMarks(oldEnd, delta); }
     }
     function applyRamp(v, id) {
       const oldEnd = end(v), before0 = startsNow();
@@ -2630,26 +2722,55 @@ window.Studio = (function () {
       v.rampPreset = id === 'none' ? null : id;
       afterLenChange(v, oldEnd);
       commit(); renderTimeline(); glideFrom(before0); renderInsp(); syncMedia(true); drawFrame();
-      if (id !== 'none') { hint(`${RAMPS.find(r => r.id === id).l}: rýchlosť ako keyframy, doladíš v sekcii Pohyb`); seek(Math.max(v.start, id === 'slowHead' ? v.start + T - 0.6 : v.start)); play(); setTimeout(() => { if (playing) pause(); }, Math.min(4000, (id === 'slowHead' ? 3 : len(v)) * 1000)); }
+      if (id !== 'none') { hint(`${RAMPS.find(r => r.id === id).l}: rýchlosť ako keyframy, doladíš ich pod Viac možností`); seek(Math.max(v.start, id === 'slowHead' ? v.start + T - 0.6 : v.start)); playFor(Math.min(4000, (id === 'slowHead' ? 3 : len(v)) * 1000)); }
     }
-    /* ---------- sekcie inšpektora: zbaliteľné karty, stav si pamätá (plynulé rozbalenie cez grid-template-rows) ---------- */
-    const SEC_DEF = { speed: true, frame: true, color: false, motion: true, trans: false, clipAudio: true, lanes: false, text: true, tpos: true, tanim: false, vol: true };
-    let secOpen = {};
-    try { secOpen = JSON.parse(localStorage.getItem('studio.sec') || '{}'); } catch (e) { }
-    const isOpen = k => secOpen[k] ?? SEC_DEF[k] ?? true;
-    const sec = (k, title, sum, body, extra = '') => `<section class="st-sec${isOpen(k) ? '' : ' closed'}" data-sec="${k}">
-        <div class="st-sech"><button type="button" class="st-sect" data-sect="${k}" aria-expanded="${isOpen(k)}"><span class="st-secn">${title}</span><em>${sum || ''}</em>${IC.chev}</button>${extra}</div>
-        <div class="st-secb"><div class="st-seci">${body}</div></div></section>`;
-    function bindSections(el) {
-      $$('[data-sect]', el).forEach(b => b.onclick = () => {
-        const k = b.dataset.sect, s = b.closest('.st-sec'), open = s.classList.contains('closed');
+    /* ---------- panel vpravo: témy ----------
+       Naraz je vidno jednu tému (Obraz, Rýchlosť, Farby, Pohyb, Zvuk). Navrchu je to, čo treba najčastejšie,
+       jemné nastavenia sú pod „Viac možností“. Zvolená téma aj rozbalenie sa pamätajú. */
+    let topics = { video: 'obraz', text: 'text', audio: 'vol' }, moreOpen = {}, kfEach = false;
+    try { const o = JSON.parse(localStorage.getItem('studio.insp') || '{}'); topics = { ...topics, ...o.topics }; moreOpen = o.more || {}; kfEach = !!o.kfEach; } catch (e) { }
+    const saveInsp = () => { try { localStorage.setItem('studio.insp', JSON.stringify({ topics, more: moreOpen, kfEach })); } catch (e) { } };
+    const card = (body, title = '', extra = '') => `<div class="st-card">${title || extra ? `<div class="st-cardh"><b>${title}</b>${extra}</div>` : ''}${body}</div>`;
+    const more = (k, body, title = 'Viac možností') => `<div class="st-sec st-more${moreOpen[k] ? '' : ' closed'}" data-key="more-${k}">
+        <button type="button" class="st-sect" data-more="${k}" aria-expanded="${!!moreOpen[k]}">${IC.chev}<span>${title}</span></button>
+        <div class="st-secb"><div class="st-seci">${body}</div></div></div>`;
+    /* posuvník v jednom riadku: názov · posuvník · hodnota (klik na hodnotu = napísať presné číslo) */
+    const slide = (label, val, txt, attrs, { min = 0, max = 100, step = 1, mul = 1, tail = '', cls = '', dot = '' } = {}) => {
+      const name = esc(String(label).replace(/<[^>]+>/g, ''));
+      return `<div class="st-f st-sl${cls ? ' ' + cls : ''}"><span class="lbl" title="${name}">${dot ? `<i style="background:${dot}"></i>` : ''}<span>${label}</span></span><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" ${attrs} data-mul="${mul}" aria-label="${name}"><button type="button" class="st-tc" data-num title="Klikni a napíš presnú hodnotu">${txt}</button>${tail}</div>`;
+    };
+    function bindMore(el) {
+      $$('[data-more]', el).forEach(b => b.onclick = () => {
+        const k = b.dataset.more, s = b.closest('.st-more'), open = s.classList.contains('closed');
         s.classList.toggle('closed', !open); b.setAttribute('aria-expanded', String(open));
-        secOpen[k] = open; try { localStorage.setItem('studio.sec', JSON.stringify(secOpen)); } catch (e) { }
+        moreOpen[k] = open; saveInsp();
+        if (open) setTimeout(() => { if (s.isConnected) s.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); }, 200);
+      });
+      // presná hodnota: pole sa otvorí na mieste čísla, Enter potvrdí, Esc zruší
+      $$('[data-num]', el).forEach(b => b.onclick = () => {
+        const r = b.parentElement.querySelector('input[type=range]'); if (!r) return;
+        const inp = document.createElement('input'), mul = Number(r.dataset.mul) || 1; let done = false;
+        inp.type = 'text'; inp.inputMode = 'decimal'; inp.className = 'st-tc st-num'; inp.value = String(+(Number(r.value) * mul).toFixed(2)).replace('.', ',');
+        const fin = ok => {
+          if (done) return; done = true;
+          const x = parseFloat(inp.value.replace(',', '.')); inp.replaceWith(b);
+          if (!ok || !Number.isFinite(x)) return;
+          r.value = String(x / mul); r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); fin(true); } if (e.key === 'Escape') fin(false); });
+        inp.addEventListener('blur', () => fin(true));
+        b.replaceWith(inp); inp.focus(); inp.select();
       });
     }
 
     /* ---------- keyframy v inšpektore ---------- */
     /* keyframe na prehrávacej hlave: je tam → zmaž; nie je → pridaj (prvý zapne animáciu všetkých vlastností skupiny) */
+    function showKeyTopic(it, T) {
+      if (it.kind === 'audio') { topics.audio = 'vol'; return; }
+      const only = KF.keyAt(it, 'speed', T) && !MOTION_KEYS[it.kind].some(k => KF.keyAt(it, k, T));
+      if (it.kind === 'video') tab = 'klip';
+      topics[it.kind] = only ? 'rychlost' : 'pohyb'; if (only) moreOpen.rychlost = true;
+    }
     function toggleKeys(it, keys) {
       const Tn = itT(it), oe = end(it);
       const here = keys.filter(k => KF.keyAt(it, k, Tn));
@@ -2657,7 +2778,7 @@ window.Studio = (function () {
       else {
         const anim = keys.filter(k => KF.animated(it, k)), first = !anim.length;
         for (const k of (first ? keys : anim)) KF.setKey(it, k, Tn, KF.at(it, k, Tn));
-        kfSel = { id: it.id, t: Tn };
+        kfSel = { id: it.id, t: Tn }; showKeyTopic(it, Tn);
         hint(first ? 'Animácia zapnutá · posuň hlavu inam a zmeň obraz, keyframe pribudne sám' : 'Keyframe pridaný');
       }
       if (keys.includes('speed')) afterLenChange(it, oe);
@@ -2702,16 +2823,13 @@ window.Studio = (function () {
       if (kfSel && kfSel.id === it.id) return kfSel.t;
       const T = itT(it); const k = kTimes(it).find(x => Math.abs(x - T) < 1 / 60); return k != null ? k : null;
     }
-    /* riadky vlastností: názov · hodnota · kosoštvorec (prázdny = bez animácie, obrys = animované, plný = keyframe na hlave) */
+    /* riadky vlastností; kosoštvorce pri každej hodnote sú len pre toho, kto si ich zapne (kfEach) */
     function propRows(it, keys) {
       const T = itT(it);
       return KF.propsOf(it).filter(p => keys.includes(p.k)).map(p => {
         const v = KF.at(it, p.k, T), on = !!KF.keyAt(it, p.k, T), anim = KF.animated(it, p.k);
-        const pct = (v - p.min) / (p.max - p.min) * 100;
-        return `<div class="st-kr${anim ? ' anim' : ''}" data-row="${p.k}">
-          <div class="st-row"><span class="lbl">${p.l}</span><span class="st-tc" data-val="${p.k}">${p.fmt(v)}</span>
-            <button type="button" class="st-kb${on ? ' on' : ''}" data-kb="${p.k}" title="${on ? 'Odstrániť keyframe' : anim ? 'Pridať keyframe na prehrávaciu hlavu' : 'Animovať: pridá prvý keyframe na prehrávaciu hlavu'}" aria-label="Keyframe ${p.l}">${on ? IC.kf : IC.kfo}</button></div>
-          <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${v}" data-kp="${p.k}" style="--p:${pct}%" aria-label="${p.l}"></div>`;
+        const tail = kfEach ? `<button type="button" class="st-kb${on ? ' on' : ''}" data-kb="${p.k}" title="${on ? 'Odstrániť keyframe' : anim ? 'Pridať keyframe na prehrávaciu hlavu' : 'Animovať: pridá prvý keyframe na prehrávaciu hlavu'}" aria-label="Keyframe ${p.l}">${on ? IC.kf : IC.kfo}</button>` : '';
+        return slide(p.l, v, p.fmt(v), `data-kp="${p.k}"`, { min: p.min, max: p.max, step: p.step, mul: p.k === 'rot' || p.k === 'speed' ? 1 : 100, tail, cls: anim ? 'anim' : '' });
       }).join('');
     }
     /* pás keyframov: celá dĺžka položky, kosoštvorce, prehrávacia hlava; klik = skok, ťahanie kosoštvorca = posun */
@@ -2741,44 +2859,18 @@ window.Studio = (function () {
       return `<div class="st-f st-ease"><span class="lbl">Priebeh pohybu v tomto úseku</span>
         <div class="st-cchips" data-et="${st}">${Object.entries(KF.EASES).map(([key, e]) => `<button type="button" class="st-cchip${(k0.ease || 'linear') === key ? ' on' : ''}" data-ease="${key}">${e.l}</button>`).join('')}${k0.ease === 'custom' ? '<button type="button" class="st-cchip on" disabled title="Tvar si upravil v grafe">Vlastný</button>' : ''}</div></div>`;
     }
-    /* sekcia animácie: najprv hodnoty, pod nimi jedno jasné miesto na animáciu.
-       Bez keyframov jedno tlačidlo „Animovať“, s keyframami pás, keyframe na hlave, priebeh a krivka. */
-    function motionBody(it, keys, emptyTip) {
-      const T = itT(it), anim = keys.some(k => KF.animated(it, k)), onKey = keys.some(k => KF.keyAt(it, k, T));
-      const outside = t < it.start || t > end(it), ks = keys.join(',');
-      return `${propRows(it, keys)}
-        <div class="st-an${anim ? ' on' : ''}">
-          ${anim ? `<div class="st-row"><span class="lbl">Animácia</span><span class="st-tc">${kfCount(it, keys)}</span></div>
-            ${kfStrip(it, keys)}
-            <div class="st-row2"><button type="button" class="btn${onKey ? ' on' : ''}" data-kall="${ks}" title="${onKey ? 'Odstráni keyframe na prehrávacej hlave' : 'Zapamätá hodnoty na prehrávacej hlave'}">${onKey ? IC.kf : IC.kfo}<span>${onKey ? 'Odstrániť keyframe' : 'Pridať keyframe'}</span></button><button type="button" class="btn" data-graph="${ks}" title="Krivka pohybu v čase: jemné doladenie (G)">${IC.graph}<span>Krivka</span></button></div>
-            ${easeRow(it, keys)}
-            ${outside ? '<p class="st-note sm">Prehrávacia hlava je mimo položky, keyframe sa pridá na jej okraj.</p>' : ''}`
-          : `<button type="button" class="btn st-wide" data-kall="${ks}">${IC.kfo}<span>Animovať od tohto miesta</span></button>
-            <p class="st-note sm st-ktip">${emptyTip || 'Zapamätá si hodnoty na tomto mieste. Potom posuň prehrávaciu hlavu inam a zmeň ich. Pohyb medzi tým vznikne sám.'}</p>`}
-        </div>`;
+    /* karta Animácia: bez keyframov jedno tlačidlo a jedna veta, s keyframami pás, priebeh a krivka.
+       Pridávanie a mazanie keyframu na hlave je len na jednom mieste: tlačidlo pri prehrávaní (A). */
+    function animCard(it, keys, tip) {
+      const anim = keys.some(k => KF.animated(it, k)), ks = keys.join(',');
+      if (!anim) return card(`<button type="button" class="btn st-wide" data-kall="${ks}">${IC.kfo}<span>Animovať od tohto miesta</span></button>
+          <p class="st-note sm">${tip || 'Potom posuň hlavu inam a zmeň hodnotu alebo obraz. Pohyb medzi tým vznikne sám.'}</p>`);
+      return card(`${kfStrip(it, keys)}${easeRow(it, keys)}
+          <div class="st-row2"><button type="button" class="btn" data-graph="${ks}" title="Krivka pohybu v čase: jemné doladenie (G)">${IC.graph}<span>Krivka</span></button><button type="button" class="btn" data-kclear="${ks}" title="Odstráni všetky keyframy, hodnoty ostanú ako teraz">${IC.x}<span>Bez animácie</span></button></div>
+          <p class="st-note sm">Zmeň hodnotu na inom mieste a keyframe pribudne sám.</p>`, 'Animácia', `<span class="st-tc dim">${kfCount(it, keys)}</span>`);
     }
+    const kfEachRow = () => `<label class="toggle"><input type="checkbox" data-kfeach${kfEach ? ' checked' : ''}><span>Keyframe pri každej hodnote zvlášť</span></label>`;
     const kfCount = (it, keys) => { const L = len(it); const n = new Set(keys.flatMap(k => (it.kf && it.kf[k] || []).filter(x => x.t >= -1e-4 && x.t <= L + 1e-4).map(x => Math.round(x.t * 1000)))).size; return n ? `${n} ${n === 1 ? 'keyframe' : n < 5 ? 'keyframy' : 'keyframov'}` : 'bez animácie'; };
-    const graphBtn = () => ''; // graf sa otvára tlačidlom Krivka priamo v sekcii (ikonku v hlavičke si nikto nevšimol)
-    const clearBtn = (it, keys) => keys.some(k => KF.animated(it, k)) ? `<button type="button" class="st-ico sm st-secx" data-kclear="${keys.join(',')}" title="Zrušiť animáciu" aria-label="Zrušiť animáciu">${IC.x}</button>` : '';
-    function curveHtml(k) {
-      const bz = KF.curveOf(k), hold = k.ease === 'hold';
-      const X = x => 14 + x * 172, Y = y => 104 - (y + 0.0) * 84; // y 0 dole, 1 hore (prekmit mimo)
-      let path = '';
-      if (hold) path = `M${X(0)},${Y(0)} H${X(1)} V${Y(1)}`;
-      else { const f = KF.bezier(...bz); for (let i = 0; i <= 48; i++) { const x = i / 48; path += `${i ? 'L' : 'M'}${X(x).toFixed(1)},${Y(f(x)).toFixed(1)}`; } }
-      const tf = hold ? 'steps(1, end)' : `cubic-bezier(${bz.map(v => +v.toFixed(3)).join(',')})`;
-      return `<div class="st-cv">
-        <div class="st-row"><span class="lbl">Priebeh do ďalšieho keyframu</span></div>
-        <div class="st-cchips">${Object.entries(KF.EASES).map(([key, e]) => `<button type="button" class="st-cchip${(k.ease || 'linear') === key ? ' on' : ''}" data-ease="${key}">${e.l}</button>`).join('')}${k.ease === 'custom' ? '<button type="button" class="st-cchip on" disabled>Vlastná</button>' : ''}</div>
-        <svg class="st-csvg" viewBox="0 0 200 120" aria-label="Krivka">
-          <path class="g" d="M${X(0)},${Y(0)} H${X(1)} M${X(0)},${Y(1)} H${X(1)}"/>
-          ${hold ? '' : `<path class="h" d="M${X(0)},${Y(0)} L${X(bz[0])},${Y(bz[1])} M${X(1)},${Y(1)} L${X(bz[2])},${Y(bz[3])}"/>`}
-          <path class="c" id="stCPath" d="${path}"/>
-          ${hold ? '' : `<circle class="p" data-h="1" cx="${X(bz[0])}" cy="${Y(bz[1])}" r="6"/><circle class="p" data-h="2" cx="${X(bz[2])}" cy="${Y(bz[3])}" r="6"/>`}
-        </svg>
-        <div class="st-cprev" title="Náhľad pohybu"><i style="animation-timing-function:${tf}"></i></div>
-      </div>`;
-    }
     /* väzby animácie; it = položka, ktorú inšpektor práve ukazuje (nikdy iná zo skupiny) */
     function bindMotion(el, it) {
       const T = () => itT(it);
@@ -2787,8 +2879,7 @@ window.Studio = (function () {
         r.oninput = () => {
           if (k === 'speed' && r._oldEnd == null) r._oldEnd = end(it);
           const v = Number(r.value); KF.set(it, k, T(), v);
-          r.style.setProperty('--p', (v - p.min) / (p.max - p.min) * 100 + '%');
-          const val = el.querySelector(`[data-val="${k}"]`); if (val) val.textContent = p.fmt(v);
+          const val = r.parentElement.querySelector('[data-num]'); if (val) val.textContent = p.fmt(v);
           if (!playing) { syncMedia(false); txtDrawn = true; drawFrame(); }
         };
         r.onchange = () => { if (k === 'speed' && r._oldEnd != null) { afterLenChange(it, r._oldEnd); r._oldEnd = null; it.rampPreset = null; } commit(); renderTimeline(); renderInsp(); };
@@ -2818,7 +2909,7 @@ window.Studio = (function () {
         kfSel = null; commit(); renderTimeline(); renderInsp(); syncMedia(true); txtDrawn = true; drawFrame(); hint('Animácia zrušená');
       });
       // pás keyframov
-      $$('[data-strip]', el).forEach(strip => strip.addEventListener('pointerdown', e => {
+      $$('[data-strip]', el).forEach(strip => strip.onpointerdown = e => {
         if (e.button !== 0) return;
         const r = strip.getBoundingClientRect(), L = len(it) || 1;
         const at = x => clamp((x - r.left) / r.width, 0, 1) * L;
@@ -2838,41 +2929,19 @@ window.Studio = (function () {
         };
         const up = () => { strip.removeEventListener('pointermove', move); strip.removeEventListener('pointerup', up); if (moved) commit(); renderTimeline(); renderInsp(); };
         strip.addEventListener('pointermove', move); strip.addEventListener('pointerup', up);
-      }));
-      const kt = curKeyT(it);
+      });
       // jedno tlačidlo: zapne animáciu (prvý keyframe všetkých vlastností sekcie) / pridá keyframe animovaným / odstráni ten na hlave
       $$('[data-kall]', el).forEach(b => b.onclick = () => toggleKeys(it, b.dataset.kall.split(',')));
       $$('[data-ease]', el).forEach(b => b.onclick = () => { const st = Number(b.parentElement.dataset.et); if (!Number.isFinite(st)) return; KF.setEase(it, st, b.dataset.ease); commit(); renderInsp(); syncMedia(true); drawFrame(); geSync(); });
-      const svg = el.querySelector('.st-csvg');
-      if (svg && kt != null) {
-        $$('circle[data-h]', svg).forEach(c => c.addEventListener('pointerdown', e => {
-          e.preventDefault(); c.setPointerCapture(e.pointerId);
-          const k0 = Object.values(it.kf || {}).map(tr => tr.find(x => Math.abs(x.t - kt) < 1 / 120)).find(Boolean); if (!k0) return;
-          const bz = KF.curveOf(k0).slice(), h = c.dataset.h === '1' ? 0 : 2;
-          const move = ev => {
-            const r = svg.getBoundingClientRect(), sx = 200 / r.width, sy = 120 / r.height;
-            const x = clamp(((ev.clientX - r.left) * sx - 14) / 172, 0, 1), y = clamp((104 - (ev.clientY - r.top) * sy) / 84, -0.6, 1.6);
-            bz[h] = +x.toFixed(3); bz[h + 1] = +y.toFixed(3);
-            KF.setEase(it, kt, 'custom', bz);
-            c.setAttribute('cx', 14 + x * 172); c.setAttribute('cy', 104 - y * 84);
-            const f = KF.bezier(...bz); let d = ''; for (let i = 0; i <= 48; i++) { const xx = i / 48; d += `${i ? 'L' : 'M'}${(14 + xx * 172).toFixed(1)},${(104 - f(xx) * 84).toFixed(1)}`; }
-            svg.querySelector('#stCPath').setAttribute('d', d);
-            svg.querySelector('path.h').setAttribute('d', `M14,104 L${14 + bz[0] * 172},${104 - bz[1] * 84} M186,20 L${14 + bz[2] * 172},${104 - bz[3] * 84}`);
-            const pv = el.querySelector('.st-cprev i'); if (pv) pv.style.animationTimingFunction = `cubic-bezier(${bz.join(',')})`;
-            if (!playing) { syncMedia(false); drawFrame(); }
-          };
-          const up = () => { c.removeEventListener('pointermove', move); c.removeEventListener('pointerup', up); commit(); renderInsp(); };
-          c.addEventListener('pointermove', move); c.addEventListener('pointerup', up);
-        }));
-      }
+      const ke = el.querySelector('[data-kfeach]'); if (ke) ke.onchange = () => { kfEach = ke.checked; saveInsp(); renderInsp(); };
     }
     /* počas ťahania v náhľade aktualizuj hodnoty bez prekreslenia (položka, ktorú inšpektor ukazuje) */
     function liveMotion() {
       const it = inspIt && P.items.includes(inspIt) ? inspIt : null; if (!it) return;
       const el = q('#stInsp'), T = itT(it);
       for (const p of KF.propsOf(it)) {
-        const v = KF.at(it, p.k, T), r = el.querySelector(`[data-kp="${p.k}"]`), val = el.querySelector(`[data-val="${p.k}"]`);
-        if (r) { r.value = v; r.style.setProperty('--p', (v - p.min) / (p.max - p.min) * 100 + '%'); }
+        const v = KF.at(it, p.k, T), r = el.querySelector(`[data-kp="${p.k}"]`), val = r && r.parentElement.querySelector('[data-num]');
+        if (r) { r.value = v; fillRange(r); }
         if (val) val.textContent = p.fmt(v);
       }
       const sh = el.querySelector('.st-ksh'); if (sh) sh.style.left = T / (len(it) || 1) * 100 + '%';
@@ -3150,12 +3219,16 @@ window.Studio = (function () {
 
     /* ---------- inšpektor ----------
        Záložky podľa výberu: klip (video + jeho zvuk) = Klip a Zvuk; len zvuk = Zvuk; text = Text; nič = mix stôp. */
-    let inspKey = '';
-    const pctRow = (id, label, val, attrs, dot) => `<div class="st-f st-lv"><div class="st-row"><span class="st-ln">${dot ? `<i style="background:${dot}"></i>` : ''}${label}</span><span class="st-tc">${Math.round(val * 100)} %</span></div>
-        <input type="range" min="0" max="200" value="${Math.round(val * 100)}" ${attrs} aria-label="${esc(String(label).replace(/<[^>]+>/g, ''))}"></div>`;
+    let inspAt = ''; // téma, ktorá je práve na obrazovke (smer animácie pri prepnutí)
+    /* vzhľady: hotové kombinácie jasu, kontrastu a sýtosti (doladiť sa dajú posuvníkmi pod nimi) */
+    const LOOKS = [
+      { l: 'Pôvodné', b: 1, c: 1, s: 1 }, { l: 'Živé', b: 1.03, c: 1.08, s: 1.35 }, { l: 'Kontrast', b: 1, c: 1.3, s: 1.1 },
+      { l: 'Film', b: 0.96, c: 1.15, s: 0.82 }, { l: 'Vyblednuté', b: 1.1, c: 0.82, s: 0.7 }, { l: 'Čiernobiele', b: 1, c: 1.12, s: 0 }
+    ];
+    const pctS = (label, val, attrs, o = {}) => slide(label, Math.round(val * 100), Math.round(val * 100) + ' %', attrs, { max: 200, ...o });
     function lanesBody() {
       const ls = P.lanes.filter(l => l.kind === 'audio');
-      return ls.length ? `<p class="st-note sm">Hlasitosť celej stopy v celom projekte.${wa().ok === true ? '' : ' Nad 100 % počuť až v exporte.'}</p>${ls.map(l => pctRow(l.id, `${esc(laneLabel(l))}${l.mute ? ' <em>stlmené</em>' : ''}`, l.vol ?? 1, `data-lvol="${esc(l.id)}"`, l.c)).join('')}` : '<p class="st-note">Zatiaľ žiadny zvuk.</p>';
+      return ls.length ? `${ls.map(l => pctS(`${esc(laneLabel(l))}`, l.vol ?? 1, `data-lvol="${esc(l.id)}"`, { dot: l.c, cls: l.mute ? 'off' : '' })).join('')}<p class="st-note sm">Platí pre celú stopu v projekte.${wa().ok === true ? '' : ' Nad 100 % počuť až vo výslednom videu.'}</p>` : '<p class="st-note">Zatiaľ žiadny zvuk.</p>';
     }
     /* prepínač stmievania + jeho dĺžka (posuvník sa ukáže, keď je zapnuté) */
     function fadeRows(it, pre, lIn, lOut) {
@@ -3174,130 +3247,160 @@ window.Studio = (function () {
         r.onchange = () => { commit(); renderTimeline(); };
       });
     }
+    const MOVE_KEYS = ['scale', 'x', 'y', 'rot'];
+    function topicsFor(v, auds, tx) {
+      if (v) return [['obraz', 'Obraz', IC.tFrame], !isImg(v.src) && ['rychlost', 'Rýchlosť', IC.tSpeed], ['farby', 'Farby', IC.tColor], ['pohyb', 'Pohyb', IC.tMove], (auds.length || orphanAudio(v).length) && ['zvuk', 'Zvuk', IC.tSound]].filter(Boolean);
+      if (auds.length) return [['vol', 'Hlasitosť', IC.tSound], ['lanes', 'Celé stopy', IC.tLanes]];
+      if (tx) return [['text', 'Text', IC.text], ['pohyb', 'Pohyb', IC.tMove], ['anim', 'Objavenie', IC.tPop]];
+      return [];
+    }
+    /* téma: videu patrí `tab` (klip/zvuk podľa toho, na čo sa kliklo) a zapamätaná téma */
+    function setTopic(kind, k) { if (kind === 'video') tab = k === 'zvuk' ? 'zvuk' : 'klip'; if (k !== 'zvuk') { topics[kind] = k; saveInsp(); } }
+    function fadeCard(it, pre, extra = '') { return card(`${extra}${fadeRows(it, pre, pre === 'fade' ? 'Roztmievanie na začiatku' : 'Zosilnenie na začiatku', pre === 'fade' ? 'Stmievanie na konci' : 'Stíšenie na konci')}`); }
+    const TOPIC = {
+      obraz(v) {
+        const cov = fitMode(v) === 'cover' || (v.zoom || 1) > 1, tr = transOf(v), op = clamp01(v.opacity ?? 1);
+        return card(`<div class="seg" data-k="fit"><button type="button" data-v="fit" class="${fitMode(v) === 'fit' ? 'on' : ''}" title="Celý záber, po stranách môžu ostať pruhy">Zmestiť</button><button type="button" data-v="cover" class="${fitMode(v) === 'cover' ? 'on' : ''}" title="Zaplní celý rám, okraje sa orežú">Vyplniť</button></div>
+            ${slide('Viditeľnosť', Math.round(op * 100), Math.round(op * 100) + ' %', 'data-k="opacity"')}`)
+          + fadeCard(v, 'fade', prevAdj(v) ? `<button type="button" class="btn st-wide" data-act="trin">${IC.trOn}<span>${tr ? 'Prechod: ' + TRANS[tr.type].l : 'Prechod pred klipom'}</span></button>` : '')
+          + more('obraz', `${slide('Priblíženie', Math.round((v.zoom || 1) * 100), Math.round((v.zoom || 1) * 100) + ' %', 'data-k="zoom"', { min: 100, max: 400 })}
+            ${cov ? slide('Vodorovne', Math.round((v.cx ?? 0.5) * 100), Math.round((v.cx ?? 0.5) * 100) + ' %', 'data-k="cx"') + slide('Zvisle', Math.round((v.cy ?? 0.5) * 100), Math.round((v.cy ?? 0.5) * 100) + ' %', 'data-k="cy"') : ''}
+            <p class="st-note sm">${cov ? 'Výrez posunieš aj v náhľade: zapni úpravy (V) a ťahaj s Alt.' : 'Priblížením vyberieš len časť záberu.'}</p>`, 'Výrez záberu');
+      },
+      rychlost(v) {
+        const rmp = ramped(v);
+        return card(`<div class="seg" data-k="speed">${SPEEDS.map(r => `<button type="button" data-v="${r}" class="${!rmp && sp(v) === r ? 'on' : ''}">${String(r).replace('.', ',')}×</button>`).join('')}</div>
+            ${slowed(v) ? `<label class="toggle" title="Dopočíta chýbajúce snímky. Uvidíš to až vo výslednom videu a export potrvá dlhšie."><input type="checkbox" data-k="interp"${v.interp ? ' checked' : ''}><span>Plynulé spomalenie</span></label>` : ''}`)
+          + card(`<div class="st-cchips">${RAMPS.map(r => `<button type="button" class="st-cchip${rampId(v) === r.id ? ' on' : ''}" data-ramp="${r.id}">${r.l}</button>`).join('')}</div>`, 'Zmena počas klipu')
+          + more('rychlost', rmp ? `${propRows(v, ['speed'])}${kfStrip(v, ['speed'])}${easeRow(v, ['speed'])}
+              <div class="st-row2"><button type="button" class="btn" data-graph="speed" title="Krivka rýchlosti v čase (G)">${IC.graph}<span>Krivka</span></button><button type="button" class="btn" data-kclear="speed">${IC.x}<span>Rovnaká</span></button></div>${kfEachRow()}`
+            : `${slide('Presne', sp(v), sp(v).toFixed(2).replace('.', ',') + '×', 'data-k="spx"', { min: 0.1, max: 4, step: 0.05 })}`);
+      },
+      farby(v) {
+        const a = adjOf(v), c = lib().find(x => x.path === v.src), th = isImg(v.src) ? fileUrl(v.src) : c && c.thumb ? fileUrl(c.thumb) : '';
+        const near = (x, y) => Math.abs(x - y) < 0.006;
+        return card(`<div class="st-looks">${LOOKS.map((o, i) => `<button type="button" class="st-look${near(a.b, o.b) && near(a.c, o.c) && near(a.s, o.s) ? ' on' : ''}" data-look="${i}"><i style="filter:brightness(${o.b}) contrast(${o.c}) saturate(${o.s})${th ? `;background-image:url('${esc(th)}')` : ''}"></i><span>${o.l}</span></button>`).join('')}</div>`)
+          + card([['b', 'Jas'], ['c', 'Kontrast'], ['s', 'Sýtosť']].map(([k, l]) => pctS(l, a[k], `data-adj="${k}" title="Dvojklik = pôvodná hodnota"`)).join(''));
+      },
+      pohyb(it) {
+        return card(propRows(it, MOVE_KEYS)) + animCard(it, MOVE_KEYS) + more('pohyb', kfEachRow());
+      },
+      zvuk(v, auds) {
+        if (!auds.length) return card(`<p class="st-note">Zvuk tohto klipu je odpojený.</p><button type="button" class="btn st-wide" data-act="relink">${IC.link}<span>Pripojiť zvuk späť</span></button>`);
+        const all = k => auds.every(a => a[k]);
+        return card(auds.map(a => { const l = lane(a.lane) || {}; return pctS(esc(l.name || 'Zvuk'), KF.at(a, 'vol', itT(a)), `data-ivol="${a.id}"`, { dot: l.c, cls: (KF.animated(a, 'vol') ? 'anim' : '') + (l.mute ? ' off' : '') }); }).join(''), auds.length > 1 ? 'Len v tomto klipe' : '')
+          + fadeCard({ fadeIn: all('fadeIn'), fadeOut: all('fadeOut'), fadeInD: auds[0].fadeInD, fadeOutD: auds[0].fadeOutD, _len: len(auds[0]) }, 'gfade')
+          + more('zvuk', `${lanesBody()}${v && group(v).length > 1 ? `<button type="button" class="btn st-wide" data-act="unlink">${IC.link}<span>Odpojiť zvuk od videa</span></button>` : ''}<p class="st-note sm">Hlasitosť v čase: klikni s Alt na jednu stopu na osi.</p>`, 'Celé stopy a odpojenie');
+      },
+      vol(it) {
+        return card(propRows(it, ['vol'])) + animCard(it, ['vol'], 'Napríklad hudba potichu pod rečou: potom posuň hlavu inam a zmeň hlasitosť.') + fadeCard(it, 'afade');
+      },
+      lanes() { return card(lanesBody()); },
+      text(tx) {
+        return card(`<textarea id="stTxtIn" rows="2" spellcheck="false" aria-label="Text">${esc(tx.text || '')}</textarea>
+            <div class="st-chips">${Object.entries(STYLES).map(([k, s]) => `<button type="button" class="st-chip${tx.style === k ? ' on' : ''}" data-style="${k}" style="font-family:${esc(s.font)};font-weight:${s.w}">${s.l}</button>`).join('')}</div>
+            <div class="st-sw">${COLORS.map(c => `<button type="button" class="${(tx.color || '#ffffff') === c ? 'on' : ''}" data-color="${c}" style="--sw:${c}" aria-label="Farba ${c}"></button>`).join('')}<label class="st-swc${COLORS.includes(tx.color || '#ffffff') ? '' : ' on'}" title="Vlastná farba" style="--sw:${esc(tx.color || '#ffffff')}"><input type="color" data-colorx value="${/^#[0-9a-f]{6}$/i.test(tx.color || '') ? tx.color : '#ffffff'}" aria-label="Vlastná farba"></label></div>`)
+          + card(`${slide('Veľkosť', Math.round((tx.size || 0.08) * 100), Math.round((tx.size || 0.08) * 100), 'data-k="tsize"', { min: 3, max: 25 })}
+            <div class="seg" data-k="pos"><button type="button" data-v="0.15">Hore</button><button type="button" data-v="0.5">Stred</button><button type="button" data-v="${P.fmt === '9:16' ? 0.62 : 0.8}">Dole</button></div>`);
+      },
+      anim(tx) {
+        const chips = (arr, cur, k) => `<div class="st-cchips">${arr.map(x => `<button type="button" class="st-cchip${x.v === cur ? ' on' : ''}" data-${k}="${x.v}">${x.l}</button>`).join('')}</div>`;
+        return card(chips(ANIM_IN, tx.animIn || 'none', 'ain'), 'Ako sa objaví') + card(chips(ANIM_OUT, tx.animOut || 'none', 'aout'), 'Ako zmizne');
+      }
+    };
     function renderInsp() {
       geSync();
       if (ltab === 'fx') renderFx();
       const el = q('#stInsp');
       const picked = P.items.filter(i => sel.has(i.id));
       const v = picked.find(i => i.kind === 'video') || null;
-      const auds = picked.filter(i => i.kind === 'audio');
+      // klip ukáže svoj prepojený zvuk vždy, aj keď je na osi vybrané len video (klik na keyframe, efekt)
+      const auds = (v ? group(v) : picked).filter(i => i.kind === 'audio');
       const tx = !v ? picked.find(i => i.kind === 'text') || null : null;
-      if (trSel) {
-        const key = 'tr|' + trSel, fresh = key !== inspKey; inspKey = key; inspIt = null;
-        el.innerHTML = `<div class="st-ib${fresh ? ' anim' : ''}">${transPanel()}</div>`;
-        fillAll(el); bindTrans(el); return;
-      }
-      const tabs = v ? [['klip', 'Klip'], ...(auds.length ? [['zvuk', 'Zvuk']] : [])] : auds.length ? [['zvuk', 'Zvuk']] : tx ? [['text', 'Text']] : [];
-      if (!tabs.some(x => x[0] === tab)) tab = tabs.length ? tabs[0][0] : 'none';
-      let body = '', head = '', item = null;
-      if (tab === 'klip' && v) {
-        item = v;
-        const s = src.get(v.src) || {}, cov = fitMode(v) === 'cover' || (v.zoom || 1) > 1;
-        const img = isImg(v.src);
-        head = `<div class="st-ih"><b title="${esc(s.name || srcName(v.src))}">${esc(s.name || srcName(v.src))}</b><span>${tc(v.start)} – ${tc(end(v))} · ${img ? 'obrázok · ' + tc(len(v)) : `zo zdroja ${tc(v.in)} – ${tc(v.out)}`}</span></div>`;
-        const tr = transOf(v);
-        body = (img ? '' : sec('speed', 'Rýchlosť', ramped(v) ? (RAMPS.find(r => r.id === rampId(v)) || {}).l || 'premenlivá' : String(sp(v)).replace('.', ',') + '×', `
-            <div class="seg" data-k="speed">${SPEEDS.map(r => `<button type="button" data-v="${r}" class="${!ramped(v) && sp(v) === r ? 'on' : ''}">${String(r).replace('.', ',')}×</button>`).join('')}</div>
-            <div class="st-f"><span class="lbl">Plynulá zmena rýchlosti</span><div class="st-cchips">${RAMPS.map(r => `<button type="button" class="st-cchip${rampId(v) === r.id ? ' on' : ''}" data-ramp="${r.id}">${r.l}</button>`).join('')}</div></div>
-            ${ramped(v) ? `<div class="st-mo">${motionBody(v, ['speed'], '')}</div>` : ''}
-            ${slowed(v) ? `<div class="st-f st-interp"><label class="toggle"><input type="checkbox" data-k="interp"${v.interp ? ' checked' : ''}><span>Plynulé spomalenie</span></label>
-              <p class="st-note sm">Dopočíta chýbajúce snímky, takže spomalený záber nebude trhaný. Prejaví sa až vo výslednom videu a export tohto klipu potrvá dlhšie.</p></div>` : ''}`, ramped(v) ? graphBtn(['speed']) + clearBtn(v, ['speed']) : ''))
-          + sec('frame', 'Obraz', fitMode(v) === 'cover' ? 'Vyplniť' : 'Zmestiť', `
-            <div class="seg" data-k="fit"><button type="button" data-v="fit" class="${fitMode(v) === 'fit' ? 'on' : ''}">Zmestiť</button><button type="button" data-v="cover" class="${fitMode(v) === 'cover' ? 'on' : ''}">Vyplniť</button></div>
-            ${(v.zoom || 1) > 1 ? `<div class="st-f"><div class="st-row"><label class="lbl" for="stZm">Priblíženie výrezu</label><span class="st-tc">${Math.round((v.zoom || 1) * 100)} %</span></div><input type="range" id="stZm" min="100" max="300" value="${Math.round((v.zoom || 1) * 100)}" data-k="zoom"></div>` : ''}
-            ${cov ? `<div class="st-f"><div class="st-row"><label class="lbl" for="stCx">Výrez vodorovne</label><span class="st-tc">${Math.round((v.cx ?? 0.5) * 100)} %</span></div><input type="range" id="stCx" min="0" max="100" value="${Math.round((v.cx ?? 0.5) * 100)}" data-k="cx"></div>
-            <div class="st-f"><div class="st-row"><label class="lbl" for="stCy">Výrez zvisle</label><span class="st-tc">${Math.round((v.cy ?? 0.5) * 100)} %</span></div><input type="range" id="stCy" min="0" max="100" value="${Math.round((v.cy ?? 0.5) * 100)}" data-k="cy"></div>
-            <p class="st-note sm">Výrez posunieš aj ťahaním priamo v náhľade.</p>` : '<p class="st-note sm">Vyplniť oreže okraje, aby obraz zaplnil celý rám (napr. 9:16).</p>'}
-            <div class="st-f"><div class="st-row"><label class="lbl" for="stOp">Nepriehľadnosť</label><span class="st-tc">${Math.round(clamp01(v.opacity ?? 1) * 100)} %</span></div><input type="range" id="stOp" min="0" max="100" value="${Math.round(clamp01(v.opacity ?? 1) * 100)}" data-k="opacity"></div>`)
-          + sec('color', 'Farby', adjOn(v) ? 'upravené' : 'pôvodné', `
-            ${[['b', 'Jas'], ['c', 'Kontrast'], ['s', 'Sýtosť']].map(([k, l]) => `<div class="st-f"><div class="st-row"><span class="lbl">${l}</span><span class="st-tc">${Math.round(adjOf(v)[k] * 100)} %</span></div><input type="range" min="0" max="200" value="${Math.round(adjOf(v)[k] * 100)}" data-adj="${k}" aria-label="${l}" title="Dvojklik = pôvodná hodnota"></div>`).join('')}
-            ${adjOn(v) ? '<button type="button" class="btn ghost small st-wide" data-act="adjreset">Pôvodné farby</button>' : ''}
-            <p class="st-note sm">To, čo vidíš v náhľade, bude aj vo výslednom videu.</p>`)
-          + sec('motion', 'Pohyb', kfCount(v, ['scale', 'x', 'y', 'rot']), `<div class="st-mo">${motionBody(v, ['scale', 'x', 'y', 'rot'], '')}</div>`, graphBtn(['scale', 'x', 'y', 'rot']) + clearBtn(v, ['scale', 'x', 'y', 'rot']))
-          + sec('trans', 'Prechod a stmievanie', [tr ? TRANS[tr.type].l : '', v.fadeIn ? 'roztmievanie' : '', v.fadeOut ? 'stmievanie' : ''].filter(Boolean).join(' · ') || 'žiadne', `
-            ${prevAdj(v) ? `<button type="button" class="btn st-wide" data-act="trin">${IC.trOn}<span>${tr ? 'Prechod: ' + TRANS[tr.type].l : 'Pridať prechod pred klip'}</span></button>` : ''}
-            ${fadeRows(v, 'fade', 'Roztmievanie na začiatku', 'Stmievanie na konci')}`)
-          + (group(v).length > 1 ? `<button class="btn ghost st-unlink" data-act="unlink">${IC.link}<span>Odpojiť zvuk od videa</span></button>` : orphanAudio(v).length ? `<button class="btn ghost st-unlink" data-act="relink">${IC.link}<span>Pripojiť zvuk späť k videu</span></button>` : '');
-      } else if (tab === 'zvuk' && auds.length) {
-        const one = auds.length === 1 && !v ? auds[0] : null;
-        if (one) {
-          item = one;
-          const l = lane(one.lane) || {};
-          head = `<div class="st-ih"><b>${esc(l.music ? srcName(one.src) : laneLabel(l) || 'Zvuk')}</b><span>${tc(one.start)} – ${tc(end(one))}</span></div>`;
-          body = sec('vol', 'Hlasitosť', KF.animated(one, 'vol') ? kfCount(one, ['vol']) : Math.round((one.vol ?? 1) * 100) + ' %', `<div class="st-mo">${motionBody(one, ['vol'], 'Hlasitosť v čase, napr. stíšenie hudby pod rečou: zapamätá si hlasitosť tu, potom posuň hlavu inam a zmeň ju.')}</div>`, graphBtn(['vol']) + clearBtn(one, ['vol']))
-            + sec('trans', 'Zosilnenie a stíšenie', [one.fadeIn ? 'na začiatku' : '', one.fadeOut ? 'na konci' : ''].filter(Boolean).join(' · ') || 'žiadne', fadeRows(one, 'afade', 'Zosilnenie na začiatku', 'Stíšenie na konci'));
-        } else {
-          const ref = v || auds[0];
-          head = `<div class="st-ih"><b>Zvuk klipu</b><span>${auds.length} ${auds.length === 1 ? 'stopa' : auds.length < 5 ? 'stopy' : 'stôp'} · ${tc(ref.start)} – ${tc(end(ref))}</span></div>`;
-          body = sec('clipAudio', 'Hlasitosť stôp', auds.length + ' ' + (auds.length < 5 ? 'stopy' : 'stôp'), `<p class="st-note sm">Len v tomto klipe. Hlasitosť v čase nastavíš, keď klikneš na stopu s Alt.</p>
-              ${auds.map(a => { const l = lane(a.lane) || {}; return pctRow(a.id, esc(l.name || 'Zvuk') + (KF.animated(a, 'vol') ? ' <em>animované</em>' : ''), KF.at(a, 'vol', itT(a)), `data-ivol="${a.id}"`, l.c); }).join('')}`)
-            + sec('trans', 'Zosilnenie a stíšenie', [auds.every(a => a.fadeIn) ? 'na začiatku' : '', auds.every(a => a.fadeOut) ? 'na konci' : ''].filter(Boolean).join(' · ') || 'žiadne', fadeRows({ fadeIn: auds.every(a => a.fadeIn), fadeOut: auds.every(a => a.fadeOut), fadeInD: auds[0].fadeInD, fadeOutD: auds[0].fadeOutD, _len: len(auds[0]) }, 'gfade', 'Zosilnenie na začiatku', 'Stíšenie na konci'));
-        }
-        body += sec('lanes', 'Celé stopy', '', lanesBody());
-      } else if (tab === 'text' && tx) {
-        item = tx;
-        head = `<div class="st-ih"><b>Text</b><span>${tc(tx.start)} – ${tc(tx.end)}</span></div>`;
-        body = sec('text', 'Text a štýl', esc((STYLES[tx.style] || {}).l || ''), `
-            <textarea id="stTxtIn" rows="2" spellcheck="false" aria-label="Text">${esc(tx.text || '')}</textarea>
-            <div class="st-chips">${Object.entries(STYLES).map(([k, s]) => `<button type="button" class="st-chip${tx.style === k ? ' on' : ''}" data-style="${k}" style="font-family:${esc(s.font)};font-weight:${s.w}">${s.l}</button>`).join('')}</div>
-            <div class="st-sw">${COLORS.map(c => `<button type="button" class="${(tx.color || '#ffffff') === c ? 'on' : ''}" data-color="${c}" style="--sw:${c}" aria-label="Farba ${c}"></button>`).join('')}<label class="st-swc${COLORS.includes(tx.color || '#ffffff') ? '' : ' on'}" title="Vlastná farba" style="--sw:${esc(tx.color || '#ffffff')}"><input type="color" data-colorx value="${/^#[0-9a-f]{6}$/i.test(tx.color || '') ? tx.color : '#ffffff'}" aria-label="Vlastná farba"></label></div>`)
-          + sec('tpos', 'Veľkosť a poloha', Math.round((tx.size || 0.08) * 100) + '', `
-            <div class="st-f"><div class="st-row"><label class="lbl" for="stTs">Veľkosť</label><span class="st-tc">${Math.round((tx.size || 0.08) * 100)}</span></div><input type="range" id="stTs" min="3" max="25" value="${Math.round((tx.size || 0.08) * 100)}" data-k="tsize"></div>
-            <div class="seg" data-k="pos"><button type="button" data-v="0.15">Hore</button><button type="button" data-v="0.5">Stred</button><button type="button" data-v="${P.fmt === '9:16' ? 0.62 : 0.8}">Dole</button></div>
-            <p class="st-note sm">Text môžeš potiahnuť aj priamo v náhľade.</p>`)
-          + sec('motion', 'Pohyb', kfCount(tx, ['x', 'y', 'scale', 'rot']), `<div class="st-mo">${motionBody(tx, ['x', 'y', 'scale', 'rot'], '')}</div>`, graphBtn(['x', 'y', 'scale', 'rot']) + clearBtn(tx, ['x', 'y', 'scale', 'rot']))
-          + sec('tanim', 'Objavenie a zmiznutie', [(ANIM_IN.find(x => x.v === (tx.animIn || 'none')) || ANIM_IN[0]).l, (ANIM_OUT.find(x => x.v === (tx.animOut || 'none')) || ANIM_OUT[0]).l].join(' · '), `<div class="st-row2">${UI.pb((ANIM_IN.find(x => x.v === (tx.animIn || 'none')) || ANIM_IN[0]).l, () => ANIM_IN.map(x => ({ label: x.l, v: x.v, checked: x.v === (tx.animIn || 'none') })), it => { tx.animIn = it.v; commit(); renderInsp(); drawFrame(); }, 'title="Ako sa text objaví"')}${UI.pb((ANIM_OUT.find(x => x.v === (tx.animOut || 'none')) || ANIM_OUT[0]).l, () => ANIM_OUT.map(x => ({ label: x.l, v: x.v, checked: x.v === (tx.animOut || 'none') })), it => { tx.animOut = it.v; commit(); renderInsp(); drawFrame(); }, 'title="Ako text zmizne"')}</div>`);
-      } else {
-        head = `<div class="st-ih"><b>Projekt</b><span>${tc(duration())} · ${P.fmt}</span></div>`;
-        body = `<p class="st-note st-inote">Klikni na klip, zvuk alebo text na časovej osi a tu ho upravíš.</p>` + sec('lanes', 'Hlasitosť stôp', '', lanesBody());
+      let head = '', body = '', item = null, tabs = [], cur = '', who = '';
+      const ih = (name, tm, tip) => `<div class="st-ih"><b title="${esc(tip || name)}">${esc(name)}</b><span>${tm}</span></div>`;
+      if (trSel) { who = 'tr' + trSel; cur = 'trans'; body = transPanel(); }
+      else {
+        tabs = topicsFor(v, auds, tx);
+        const kind = v ? 'video' : auds.length ? 'audio' : tx ? 'text' : '';
+        cur = v && tab === 'zvuk' ? 'zvuk' : topics[kind];
+        if (!tabs.some(x => x[0] === cur)) cur = tabs.length ? tabs[0][0] : '';
+        who = kind + (v || auds[0] || tx || { id: '' }).id;
+        if (v) {
+          const s = src.get(v.src) || {}, nm = s.name || srcName(v.src);
+          head = ih(nm, tc(len(v)), `${nm} · na osi ${tc(v.start)} – ${tc(end(v))}${isImg(v.src) ? '' : ` · zo záznamu ${tc(v.in)} – ${tc(v.out)}`}`);
+          item = cur === 'zvuk' ? null : v; body = TOPIC[cur](v, auds);
+        } else if (auds.length) {
+          const one = auds.length === 1 ? auds[0] : null, l = one && (lane(one.lane) || {});
+          head = ih(one ? (l.music ? srcName(one.src) : laneLabel(l) || 'Zvuk') : `Zvuk klipu · ${auds.length} ${auds.length < 5 ? 'stopy' : 'stôp'}`, tc(len(auds[0])));
+          if (cur === 'lanes') body = TOPIC.lanes(); else if (one) { item = one; body = TOPIC.vol(one); } else body = TOPIC.zvuk(null, auds);
+          if (one) item = one;
+        } else if (tx) { item = tx; head = ih(String(tx.text || '').replace(/\n/g, ' ') || 'Text', tc(len(tx))); body = TOPIC[cur](tx); }
+        else { head = ih('Projekt', `${tc(duration())} · ${P.fmt}`); body = `<p class="st-note st-inote">Klikni na klip, zvuk alebo text na časovej osi a tu ho upravíš.</p>${card(lanesBody(), 'Hlasitosť stôp')}`; }
       }
       inspIt = item;
       drawTf(); updKeyCtl();
-      const key = tab + '|' + [...sel].sort().join(','), oldIb = el.querySelector('.st-ib'), keepScroll = oldIb && key === inspKey ? oldIb.scrollTop : 0;
-      el.innerHTML = `${tabs.length > 1 ? `<div class="seg st-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}<div class="st-ib${key !== inspKey ? ' anim' : ''}">${head}${body}</div>`;
-      inspKey = key;
-      const ib = el.querySelector('.st-ib'); if (keepScroll) ib.scrollTop = keepScroll;
-      fillAll(el); bindSections(el);
-      // väzby
-      $$('[data-tab]', el).forEach(b => b.onclick = () => { tab = b.dataset.tab; renderInsp(); });
-      const live = (fn, final) => e => { fn(e); if (!playing) { syncMedia(true); drawFrame(); } if (final) { commit(); renderTimeline(); renderInsp(); } else { const n = e.target.closest('.st-f'); const tcEl = n && n.querySelector('.st-tc'); if (tcEl) tcEl.textContent = e.target.dataset.k === 'tsize' ? e.target.value : e.target.value + ' %'; } };
-      if (item) bindMotion(el, item); // animácia patrí len položke, ktorú inšpektor ukazuje
-      if (tab === 'klip' && v) {
-        $$('[data-k=speed] button', el).forEach(b => b.onclick = () => { setSpeed(v, Number(b.dataset.v)); v.rampPreset = null; commit(); renderAll(); });
+      // prepnutie témy príde z tej strany, na ktorej téma je; pri zmene hodnoty sa nič neanimuje, prvky ostávajú
+      const at = who + '|' + cur, ti = tabs.findIndex(x => x[0] === cur), oi = tabs.findIndex(x => who + '|' + x[0] === inspAt);
+      const dir = oi < 0 || ti < 0 ? 0 : Math.sign(ti - oi); inspAt = at;
+      Morph(el, `${head}${tabs.length ? `<div class="seg st-topics" role="tablist">${tabs.map(([k, l, ic]) => `<button type="button" role="tab" aria-selected="${cur === k}" data-topic="${k}" class="${cur === k ? 'on' : ''}">${ic}<span>${l}</span></button>`).join('')}</div>` : ''}<div class="st-ib" data-key="${esc(at)}">${body}</div>`);
+      const ib = el.querySelector('.st-ib'); if (dir) ib.style.setProperty('--dir', dir);
+      fillAll(el); bindMore(el);
+      if (trSel) { bindTrans(el); return; }
+      // väzby (vždy cez on…, prvky medzi prekresleniami ostávajú)
+      const kind = v ? 'video' : auds.length ? 'audio' : 'text';
+      $$('[data-topic]', el).forEach(b => b.onclick = () => { setTopic(kind, b.dataset.topic); renderInsp(); });
+      const live = (fn, final) => e => { fn(e); if (!playing) { syncMedia(true); drawFrame(); } if (final) { commit(); renderTimeline(); renderInsp(); } else { const tcEl = e.target.parentElement.querySelector('.st-tc'); if (tcEl) tcEl.textContent = e.target.dataset.k === 'tsize' ? e.target.value : e.target.value + ' %'; } };
+      if (item) bindMotion(el, item); // animácia patrí len položke, ktorú panel ukazuje
+      const one = s2 => el.querySelector(s2), again = () => { commit(); renderTimeline(); renderInsp(); syncMedia(true); drawFrame(); };
+      if (v) {
+        $$('[data-k=speed] button', el).forEach(b => b.onclick = () => { const b0 = startsNow(); setSpeed(v, Number(b.dataset.v)); v.rampPreset = null; commit(); renderAll(); glideFrom(b0); });
+        const sx1 = one('[data-k=spx]');
+        if (sx1) {
+          sx1.oninput = () => { sx1.parentElement.querySelector('.st-tc').textContent = Number(sx1.value).toFixed(2).replace('.', ',') + '×'; };
+          sx1.onchange = () => { const b0 = startsNow(); setSpeed(v, clamp(Number(sx1.value), 0.1, 4)); v.rampPreset = null; commit(); renderAll(); glideFrom(b0); };
+        }
         $$('[data-ramp]', el).forEach(b => b.onclick = () => applyRamp(v, b.dataset.ramp));
-        const ip = el.querySelector('[data-k=interp]'); if (ip) ip.onchange = () => { v.interp = ip.checked; commit(); renderTimeline(); hint(ip.checked ? 'Plynulé spomalenie zapnuté (uvidíš ho vo výslednom videu)' : 'Plynulé spomalenie vypnuté'); };
-        const ti = el.querySelector('[data-act=trin]'); if (ti) ti.onclick = () => selectTrans(v.id);
+        const ip = one('[data-k=interp]'); if (ip) ip.onchange = () => { v.interp = ip.checked; commit(); renderTimeline(); hint(ip.checked ? 'Plynulé spomalenie zapnuté (uvidíš ho vo výslednom videu)' : 'Plynulé spomalenie vypnuté'); };
+        const ti2 = one('[data-act=trin]'); if (ti2) ti2.onclick = () => selectTrans(v.id);
         $$('[data-k=fit] button', el).forEach(b => b.onclick = () => { v.fit = b.dataset.v; commit(); renderInsp(); syncMedia(true); });
-        // farby: všetky tri posuvníky; hodnota 100 % = bez zmeny (vtedy sa úprava z klipu odstráni)
+        // farby: 100 % = bez zmeny (vtedy sa úprava z klipu odstráni)
+        const setAdj = a => { v.adj = a; if (!adjOn(v)) delete v.adj; };
+        $$('[data-look]', el).forEach(b => b.onclick = () => { const o = LOOKS[Number(b.dataset.look)]; setAdj({ b: o.b, c: o.c, s: o.s }); commit(); renderInsp(); syncMedia(true); });
         $$('[data-adj]', el).forEach(r => {
-          const set = e => { const a = adjOf(v); a[r.dataset.adj] = Number(e.target.value) / 100; v.adj = a; if (!adjOn(v)) delete v.adj; };
+          const set = e => setAdj({ ...adjOf(v), [r.dataset.adj]: Number(e.target.value) / 100 });
           r.oninput = live(set); r.onchange = live(set, true);
           r.ondblclick = () => { r.value = 100; set({ target: r }); commit(); renderInsp(); syncMedia(true); };
         });
-        const ar = el.querySelector('[data-act=adjreset]'); if (ar) ar.onclick = () => { delete v.adj; commit(); renderInsp(); syncMedia(true); hint('Pôvodné farby'); };
-        for (const k of ['zoom', 'cx', 'cy', 'opacity']) { const r = el.querySelector(`[data-k=${k}]`); if (!r) continue; const set = e => { const val = Number(e.target.value) / 100; v[k] = val; }; r.oninput = live(set); r.onchange = live(set, true); }
-        $$('input[type=checkbox][data-k^=fade]', el).forEach(c => c.onchange = () => { for (const m of group(v)) m[c.dataset.k] = c.checked; commit(); renderTimeline(); renderInsp(); drawFrame(); });
+        for (const k of ['zoom', 'cx', 'cy', 'opacity']) { const r = one(`[data-k=${k}]`); if (!r) continue; const set = e => { v[k] = Number(e.target.value) / 100; }; r.oninput = live(set); r.onchange = live(set, true); }
+        $$('input[type=checkbox][data-k^=fade]', el).forEach(c => c.onchange = () => { for (const m of group(v)) m[c.dataset.k] = c.checked; again(); });
         bindFade(el, 'fade', () => group(v));
-        const rl = el.querySelector('[data-act=relink]'); if (rl) rl.onclick = () => { relink(v); commit(); renderInsp(); hint('Zvuk je zase spojený s videom'); };
-        const ul = el.querySelector('[data-act=unlink]'); if (ul) ul.onclick = () => { for (const m of group(v)) if (m !== v) m.g = uid(); v.g = uid(); sel = new Set([v.id]); commit(); renderTimeline(); renderInsp(); hint('Zvuk je odpojený, môžeš ho strihať a posúvať zvlášť'); };
+        const rl = one('[data-act=relink]'); if (rl) rl.onclick = () => { relink(v); sel = groupSel(v); again(); hint('Zvuk je zase spojený s videom'); };
+        const ul = one('[data-act=unlink]'); if (ul) ul.onclick = () => { for (const m of group(v)) if (m !== v) m.g = uid(); v.g = uid(); sel = new Set([v.id]); again(); hint('Zvuk je odpojený, môžeš ho strihať a posúvať zvlášť'); };
       }
-      if (tab === 'zvuk') {
-        $$('input[type=checkbox][data-k^=afade]', el).forEach(c => c.onchange = () => { const a = auds[0]; a[c.dataset.k === 'afadeIn' ? 'fadeIn' : 'fadeOut'] = c.checked; commit(); renderTimeline(); renderInsp(); });
-        $$('input[type=checkbox][data-k^=gfade]', el).forEach(c => c.onchange = () => { for (const a of auds) a[c.dataset.k === 'gfadeIn' ? 'fadeIn' : 'fadeOut'] = c.checked; commit(); renderTimeline(); renderInsp(); });
+      if (auds.length) {
+        $$('input[type=checkbox][data-k^=afade]', el).forEach(c => c.onchange = () => { auds[0][c.dataset.k === 'afadeIn' ? 'fadeIn' : 'fadeOut'] = c.checked; again(); });
+        $$('input[type=checkbox][data-k^=gfade]', el).forEach(c => c.onchange = () => { for (const a of auds) a[c.dataset.k === 'gfadeIn' ? 'fadeIn' : 'fadeOut'] = c.checked; again(); });
         bindFade(el, 'gfade', () => auds); bindFade(el, 'afade', () => auds.slice(0, 1));
         $$('[data-ivol]', el).forEach(r => { const a = P.items.find(i => i.id === r.dataset.ivol); if (!a) return; const set = e => { KF.set(a, 'vol', itT(a), Number(e.target.value) / 100); }; r.oninput = live(set); r.onchange = live(set, true); });
       }
-      $$('[data-lvol]', el).forEach(r => { const l = lane(r.dataset.lvol); const set = e => { l.vol = Number(e.target.value) / 100; }; r.oninput = live(set); r.onchange = live(set, true); });
-      if (tab === 'text' && tx) {
-        const ta = el.querySelector('#stTxtIn');
-        ta.oninput = () => { tx.text = ta.value; drawFrame(); const n = lanesEl.querySelector(`[data-id="${tx.id}"] .st-il`); if (n) n.textContent = ta.value.replace(/\n/g, ' ') || 'Text'; };
-        ta.onchange = () => commit();
+      $$('[data-lvol]', el).forEach(r => { const l = lane(r.dataset.lvol); if (!l) return; const set = e => { l.vol = Number(e.target.value) / 100; }; r.oninput = live(set); r.onchange = live(set, true); });
+      if (tx) {
+        const ta = one('#stTxtIn');
+        if (ta) {
+          ta.oninput = () => { tx.text = ta.value; drawFrame(); const n = lanesEl.querySelector(`[data-id="${tx.id}"] .st-il`); if (n) n.textContent = ta.value.replace(/\n/g, ' ') || 'Text'; };
+          ta.onchange = () => commit();
+        }
         $$('[data-style]', el).forEach(b => b.onclick = () => { tx.style = b.dataset.style; tx.color = STYLES[tx.style].color; commit(); renderInsp(); drawFrame(); });
         $$('[data-color]', el).forEach(b => b.onclick = () => { tx.color = b.dataset.color; commit(); renderInsp(); drawFrame(); });
-        const cx = el.querySelector('[data-colorx]');
+        const cx = one('[data-colorx]');
         if (cx) { cx.oninput = () => { tx.color = cx.value; cx.parentElement.style.setProperty('--sw', cx.value); txtDrawn = true; drawFrame(); }; cx.onchange = () => { commit(); renderInsp(); }; }
-        const ts = el.querySelector('[data-k=tsize]'); const set = e => { tx.size = Number(e.target.value) / 100; }; ts.oninput = live(set); ts.onchange = live(set, true);
+        const ts = one('[data-k=tsize]'); if (ts) { const set = e => { tx.size = Number(e.target.value) / 100; }; ts.oninput = live(set); ts.onchange = live(set, true); }
         $$('[data-k=pos] button', el).forEach(b => b.onclick = () => { const T = itT(tx); KF.set(tx, 'y', T, Number(b.dataset.v)); KF.set(tx, 'x', T, 0.5); commit(); renderInsp(); txtDrawn = true; drawFrame(); });
+        // objavenie a zmiznutie: po výbere sa hneď prehrá
+        const show = at2 => { commit(); renderInsp(); if (playing) pause(); seek(Math.max(0, at2)); playFor(1300); };
+        $$('[data-ain]', el).forEach(b => b.onclick = () => { tx.animIn = b.dataset.ain; show(tx.start - 0.3); });
+        $$('[data-aout]', el).forEach(b => b.onclick = () => { tx.animOut = b.dataset.aout; show(tx.end - 1); });
       }
     }
 
@@ -3456,7 +3559,7 @@ window.Studio = (function () {
       const io = ioRange(), part = io && !io.full ? io : null, rgs = rangesFor();
       o.scope = part ? 'part' : rgs.length ? 'ranges' : 'all';
       const note = () => o.scope === 'ranges'
-        ? `${rgs.length} ${rgs.length < 5 ? 'videá' : 'videí'} · spolu ${tc(rgs.reduce((x, r) => x + r.b - r.a, 0))} · ${P.fmt} · uložia sa do knižnice`
+        ? `${rgs.length === 1 ? '1 video ·' : `${rgs.length} ${rgs.length < 5 ? 'videá' : 'videí'} · spolu`} ${tc(rgs.reduce((x, r) => x + r.b - r.a, 0))} · ${P.fmt} · ${rgs.length === 1 ? 'uloží' : 'uložia'} sa do knižnice`
         : `${tc(o.scope === 'part' ? part.b - part.a : duration())} · ${P.fmt} · uloží sa do knižnice`;
       const scopes = [part && ['part', `In – Out · ${tShort(part.a)}–${tShort(part.b)}`], rgs.length && ['ranges', `Úseky (${rgs.length})`], ['all', 'Celá os']].filter(Boolean);
       const sizes = [{ v: 0, l: 'Pôvodná', s: 'plná kvalita' }, { v: 20, l: 'Discord', s: '20 MB' }, { v: 10, l: '10 MB', s: 'staré limity' }, { v: 50, l: 'Nitro Basic', s: '50 MB' }, { v: 100, l: 'Nitro', s: '100 MB' }];
@@ -3537,13 +3640,8 @@ window.Studio = (function () {
           if (Math.abs(k1 - k2) > 1e-3) simp.push(b);
         }
         simp.push(pts[pts.length - 1]);
-        const parts = [];
-        for (let i = 0; i < simp.length - 1; i++) {
-          const [s0, o0] = simp[i], [s1, o1] = simp[i + 1]; if (s1 - s0 < 1e-5) continue;
-          parts.push(`gte(T,${n4(s0)})*lt(T,${n4(s1)})*(${n4(o0)}+(T-${n4(s0)})*${n4((o1 - o0) / (s1 - s0))})`);
-        }
         const last = simp[simp.length - 1];
-        map = `if(gte(T,${n4(last[0])}),${n4(last[1])}+(T-${n4(last[0])})*${n4(1 / spL)},${parts.join('+') || '0'})`;
+        map = `if(gte(T,${n4(last[0])}),${n4(last[1])}+(T-${n4(last[0])})*${n4(1 / spL)},${KF.piecewise(simp, 'T')})`;
       }
       return { file: it.src, start: p.rs, in: inR, out: outR, speed: ramped(it) ? 1 : sp(it), map, freezeHead: fh, freezeTail: ft,
         srcW: s.width || 0, srcH: s.height || 0, fit: fitMode(it), zoom: it.zoom || 1, cx: it.cx ?? 0.5, cy: it.cy ?? 0.5,
@@ -3555,7 +3653,7 @@ window.Studio = (function () {
       const L = len(it), out = [];
       for (let T0 = 0; T0 < L - 1e-6; T0 += 0.1) {
         const T1 = Math.min(L, T0 + 0.1), s0 = srcPos(it, T0) - it.in, s1 = srcPos(it, T1) - it.in;
-        const r = clamp((s1 - s0) / Math.max(1e-6, T1 - T0), 0.25, 4);
+        const r = clamp((s1 - s0) / Math.max(1e-6, T1 - T0), 0.1, 4);
         const prev = out[out.length - 1];
         if (prev && Math.abs(prev.r - r) < 0.01) prev.s1 = s1; else out.push({ s0, s1, r });
       }
@@ -3680,7 +3778,7 @@ window.Studio = (function () {
       if (e.key === ' ') { e.preventDefault(); playing ? pause() : play(); return; }
       if (k === 'f' && !e.ctrlKey) { e.preventDefault(); toggleFs(); return; }
       if (k === 'm' && !e.ctrlKey) { e.preventDefault(); volApi.toggleMute(); hint('Zvuk náhľadu prepnutý'); return; }
-      if (k === 'z' && !e.ctrlKey) { e.preventDefault(); fitZoom(); setSX(0, true); hint('Celá časová os'); return; }
+      if (k === 'z' && !e.ctrlKey) { e.preventDefault(); fitZoom(true); hint('Celá časová os'); return; }
       if (k === 'k' && !e.ctrlKey) { e.preventDefault(); playing ? pause() : play(); return; }
       if ((k === 'j' || k === 'l') && !e.ctrlKey) { e.preventDefault(); seek(t + (k === 'j' ? -5 : 5)); return; }
       if (k === 'a' && e.ctrlKey) { e.preventDefault(); P.items.forEach(i => sel.add(i.id)); renderTimelineSel(); renderInsp(); return; }
@@ -3729,7 +3827,7 @@ window.Studio = (function () {
     root.addEventListener('keydown', e => { if (!isTyping(e.target)) return; e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); if (e.target.closest('#stLayer')) { if (!exporting) hideLayer(); } else e.target.blur(); } });
     function toggleSnap() { snapOn = !snapOn; q('#stSnap').classList.toggle('on', snapOn); hint(snapOn ? 'Prichytávanie zapnuté' : 'Prichytávanie vypnuté'); }
     document.addEventListener('keydown', onKey, true);
-    const ro = new ResizeObserver(() => { layoutFrame(); txtDrawn = true; drawFrame(); setSX(sx, false); });
+    const ro = new ResizeObserver(() => { viewW = scroll.clientWidth; barW = 0; applyPps(); layoutFrame(); txtDrawn = true; drawFrame(); setSX(sx, false); });
     ro.observe(stage); ro.observe(scroll); ro.observe(q('#stView'));
 
     q('#stPlay').onclick = () => playing ? pause() : play();
@@ -3835,7 +3933,7 @@ window.Studio = (function () {
       $$('[data-ty]', q('#stTextLib')).forEach(b => b.onclick = () => { ty = b.dataset.ty; $$('[data-ty]', q('#stTextLib')).forEach(x => x.classList.toggle('on', x === b)); });
       $$('.st-tcard', q('#stTextLib')).forEach(b => b.onclick = () => addText(b.dataset.style, ty === 'dole' ? null : Number(ty)));
     }
-    /* efekty = predvoľby keyframov (dajú sa potom ďalej upravovať v sekcii Pohyb) */
+    /* efekty = predvoľby keyframov (dajú sa potom ďalej upravovať v téme Pohyb) */
     const FX = [
       { id: 'zoomIn', l: 'Pomalý nájazd', d: 'Celý klip sa pomaly priblíži', on: 'whole' },
       { id: 'zoomOut', l: 'Pomalé oddialenie', d: 'Začne priblížený, pomaly sa oddiali', on: 'whole' },
@@ -3848,12 +3946,12 @@ window.Studio = (function () {
     ];
     function renderFx() {
       const tgt = fxTarget();
-      q('#stFx').innerHTML = `<p class="st-note">${tgt ? `Použije sa na: <b>${esc(tgt.kind === 'text' ? 'text „' + String(tgt.text || '').slice(0, 24) + '“' : (src.get(tgt.src) || {}).name || 'klip')}</b>` : 'Vyber klip alebo text na časovej osi, alebo daj hlavu na klip.'}</p>
+      Morph(q('#stFx'), `<p class="st-note">${tgt ? `Použije sa na: <b>${esc(tgt.kind === 'text' ? 'text „' + String(tgt.text || '').slice(0, 24) + '“' : (src.get(tgt.src) || {}).name || 'klip')}</b>` : 'Vyber klip alebo text na časovej osi, alebo daj hlavu na klip.'}</p>
         <div class="st-fxl">${FX.map(f => `<button type="button" class="st-fx" data-fx="${f.id}"${tgt ? '' : ' disabled'}><i class="st-fxp fx-${f.id}"><b></b></i><span><b>${f.l}</b><small>${f.d}${f.on === 'head' ? ' · na hlave' : ''}</small></span></button>`).join('')}
           <div class="st-mh sub"><b>Prechody</b></div>
           <p class="st-note sm">${cutNear() ? 'Pridá sa na strih najbližšie k hlave (' + tc(cutNear().start) + ').' : 'Daj dva klipy hneď za seba, prechod sa pridá na strih medzi nimi.'}</p>
           <div class="st-trg">${Object.entries(TRANS).map(([k, x]) => `<button type="button" class="st-trc" data-ftt="${k}"${cutNear() ? '' : ' disabled'}><i class="st-trp tp-${k}"><b></b><em></em></i><span>${x.l}</span></button>`).join('')}</div>
-        </div>`;
+        </div>`);
       $$('.st-fx', q('#stFx')).forEach(b => b.onclick = () => applyFx(b.dataset.fx));
       $$('[data-ftt]', q('#stFx')).forEach(b => b.onclick = () => { const B = cutNear(); if (!B) return; setTrans(B, b.dataset.ftt); selectTrans(B.id); previewTrans(B); });
     }
@@ -3881,13 +3979,13 @@ window.Studio = (function () {
       }
       if (id === 'spin') put('rot', [[T, r0, 'inout'], [h(0.6), r0 + 360]]);
       if (id === 'slideIn') put('x', [[0, isText ? x0 - 0.7 : -1, 'out'], [Math.min(L, 0.5), x0]]);
-      sel = new Set([it.id]); tab = it.kind === 'text' ? 'text' : 'klip'; kfSel = null;
+      sel = new Set([it.id]); tab = it.kind === 'text' ? 'text' : 'klip'; topics[it.kind] = 'pohyb'; kfSel = null;
       commit(); renderTimeline(); renderInsp(); syncMedia(true); txtDrawn = true; drawFrame();
-      const fx = FX.find(f => f.id === id); hint(`${fx.l}: pridané ako keyframy, uprav v sekcii Pohyb`);
+      const fx = FX.find(f => f.id === id); hint(`${fx.l}: pridané ako keyframy, uprav vpravo v téme Pohyb`);
       // ukáž efekt hneď: prehraj úsek, kde sa deje
       const from = fx.on === 'head' ? it.start + T - 0.2 : it.start;
-      seek(Math.max(it.start, from)); play();
-      setTimeout(() => { if (playing) pause(); }, Math.min(2500, (fx.on === 'head' ? 1.9 : Math.min(L, 2.5)) * 1000));
+      if (playing) pause();
+      seek(Math.max(it.start, from)); playFor(Math.min(2500, (fx.on === 'head' ? 1.9 : Math.min(L, 2.5)) * 1000));
     }
 
     /* ---------- prechod z jednoduchého editora (video „preletí“ do náhľadu) ---------- */
@@ -3938,7 +4036,7 @@ window.Studio = (function () {
       if (exporting || closed) return;
       if (flyEl) { flyEl.remove(); flyEl = null; }
       closePreview(true);
-      pause(); persist(true);
+      pause(); persist(true); Studio._flush = null;
       closed = true;
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('fullscreenchange', onFs);
@@ -3989,5 +4087,5 @@ window.Studio = (function () {
   }
 
   /* lazy načítanie: CSS a JS sa pridajú až pri prvom otvorení */
-  return { open, get isOpen() { return editorOpen; }, _onEvent: null, textPng, drawText };
+  return { open, get isOpen() { return editorOpen; }, flush: () => (editorOpen && Studio._flush ? Studio._flush() : null), _flush: null, _onEvent: null, textPng, drawText };
 })();

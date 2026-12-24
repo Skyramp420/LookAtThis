@@ -138,6 +138,8 @@ window.UI = (function () {
     m.className = 'modal ' + cls; m.innerHTML = html;
     wrap.classList.toggle('noanim', !document.hasFocus() || document.hidden);
     wrap.hidden = false; wrap.classList.remove('closing');
+    // triedy namiesto CSS :has(): „body:has(…)“ nútilo prehliadač po každej zmene kdekoľvek prepočítať štýly celej appky
+    document.body.classList.add('modal-open'); wrap.classList.toggle('edwrap', /\beditor\b/.test(cls));
     onCloseModal = onClose || null; beforeCloseModal = beforeClose || null;
     return m;
   }
@@ -149,7 +151,7 @@ window.UI = (function () {
     if (onCloseModal) { try { onCloseModal(); } catch (e) { } onCloseModal = null; }
     wrap.classList.add('closing');
     clearTimeout(closeT);
-    closeT = setTimeout(() => { closeT = 0; wrap.hidden = true; $('#modal').innerHTML = ''; }, 180);
+    closeT = setTimeout(() => { closeT = 0; wrap.hidden = true; document.body.classList.remove('modal-open'); $('#modal').innerHTML = ''; }, 180);
   }
   $('#modalWrap').addEventListener('mousedown', e => { if (e.target.id === 'modalWrap') closeModal(); });
   // Esc zavrie dialóg; v malých dialógoch aj keď je kurzor v poli (v editore nie, tam Esc ruší výber)

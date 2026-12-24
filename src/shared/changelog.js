@@ -1,6 +1,23 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.5', items: [
+      'Advanced editor má prehľadnejší pravý panel: Obraz, Rýchlosť, Farby, Pohyb a Zvuk sú témy hore, naraz vidíš len jednu. Jemné nastavenia sú schované pod „Viac možností“.',
+      'Farby: šesť hotových vzhľadov na jeden klik. Rýchlosť sa dá nastaviť aj presne (0,1× až 4×). Klikni na číslo pri posuvníku a napíš presnú hodnotu.',
+      'Keyframe pridáš na jednom mieste, tlačidlom pri prehrávaní (A). Pri textoch sa objavenie a zmiznutie po výbere hneď prehrá.',
+      'Priblíženie časovej osi a posun kolieskom sú plynulé, bod pod myšou ostáva na mieste. Pri dlhom strihu os menej seká.',
+      'Celá appka menej zaťažuje procesor pri prehrávaní v editore a pri pohybe myšou.',
+      'Opravené (dôležité): dlhší strih (nad asi 30 úsekov) alebo klip s pomalým nájazdom a inou dlhšou animáciou sa na Windowse nedal vyexportovať.',
+      'Opravené (dôležité): po prenesení klipu do advanced editora boli všetky zvukové stopy stlmené. Teraz hrá to isté, čo v jednoduchom editore, aj s hlasitosťou a posunom stôp.',
+      'Text a šípky v jednoduchom editore patria k obrazu: po odstrihnutí začiatku, zmazaní úseku, zmene rýchlosti alebo poradia ostanú pri tom istom zábere.',
+      'Advanced editor už neprehráva zvuk hry dvakrát. Stopa Hra začína stlmená, keď ju už obsahuje Systém (zapneš ju tlačidlom M).',
+      'Do advanced editora sa prenesie aj výrez okna hry alebo vlastný výrez.',
+      'Späť a Znova v jednoduchom editore fungujú aj pre zvukové stopy a zmenu veľkosti kolieskom. Kroky, pri ktorých sa nič nezmenilo, sa preskočia.',
+      'Pri spájaní klipov, ktoré nemajú rovnaké stopy, sa stopy párujú podľa názvu (Discord k Discordu).',
+      'In, Out a uložené úseky sa pri zatváraní medzier posúvajú spolu so záberom.',
+      'Zvuk sa neposunie po veľmi pomalom zábere (pod 0,25×).',
+      'Ukážka efektu alebo prechodu už nezastaví prehrávanie, ktoré si medzitým pustil sám. Lišta pod náhľadom sa zmestí aj do menšieho okna.'
+    ] },
     { v: '1.2.4', items: [
       'Opravené (dôležité): jedno poškodené video alebo klip kratší ako sekunda v knižnici spôsobili, že appka na pozadí stále dokola skúšala vyrobiť náhľad a zbytočne zaťažovala procesor. Poškodené video teraz v knižnici označí.',
       'Opravené (dôležité): keď si appku ukončil alebo aktualizoval počas nahrávania, nahrávka sa nestihla uložiť. Appka teraz počká, kým je uložená.',
