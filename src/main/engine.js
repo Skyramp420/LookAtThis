@@ -1309,7 +1309,7 @@ async function exportSequence(ffmpeg, job, enc, onProgress, ctl, opt = {}) {
       const si = Array.isArray(s.amap) ? (s.amap[i] == null ? -1 : Number(s.amap[i])) : i < (s.audio || 0) ? i : -1;
       if (si >= 0 && ms) {
         const x = shiftIn(k, s, ms);
-        fc.push(`[${x.idx}:a:${si}]${['aformat=sample_rates=48000:channel_layouts=stereo', 'asetpts=PTS-STARTPTS', ...(x.pad ? [`adelay=${Math.round(x.pad * 1000)}:all=1`] : []), ...atempo(r), `apad=whole_dur=${d}`, `atrim=duration=${d}`, ...af].join(',')}[a${k}_${i}]`);
+        fc.push(`[${x.idx}:a:${si}]${['aformat=sample_rates=48000:channel_layouts=stereo', 'asetpts=PTS-STARTPTS', ...(x.pad ? [`adelay=${Math.round(x.pad * 1000)}:all=1`, 'asetpts=N/SR/TB'] : []), ...atempo(r), `apad=whole_dur=${d}`, `atrim=duration=${d}`, ...af].join(',')}[a${k}_${i}]`);
       } else if (si >= 0) fc.push(`[${k}:a:${si}]${['aformat=sample_rates=48000:channel_layouts=stereo', 'asetpts=PTS-STARTPTS', ...atempo(r), `apad=whole_dur=${d}`, `atrim=duration=${d}`, ...af].join(',')}[a${k}_${i}]`);
       else fc.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${d}[a${k}_${i}]`); // klip túto stopu nemá → ticho
       cin.push(`[a${k}_${i}]`);

@@ -565,7 +565,9 @@ window.Studio = (function () {
         // náhľady na časovej osi sa robia z nej (rýchlejšie)
         // pás náhľadov z minula je hneď; nový sa robí až z proxy (rýchlejšie skoky)
         const px = UI.useProxy(v, s.path);
-        loadThumbStrip(s).then(ok => { if (!ok) px.then(() => makeThumbs(s)).catch(() => makeThumbs(s)); });
+        // miniatúry vyrobí ffmpeg naraz len z kľúčových snímok; skákanie prehrávačom je záloha
+        loadThumbStrip(s).then(ok => ok || api.action('thumbStripMake', { path: s.path, duration: s.duration }).then(() => loadThumbStrip(s)).catch(() => false)).then(ok => { if (!ok && !closed) px.then(() => makeThumbs(s)).catch(() => makeThumbs(s)); });
+        askScrub();
       }
       for (const tr of s.tracks) { const a = new Audio(fileUrl(tr.file)); a.preload = 'auto'; s.audio.set(tr.i, a); }
       s.ready = true;
@@ -1190,14 +1192,23 @@ window.Studio = (function () {
       return { a, dx, dy, sm, cf };
     }
     /* prehrávač pre vrstvu: hlavný prehrávač zdroja, alebo druhý (keď sa pri prechode stretnú dve časti toho istého klipu) */
-    function playerFor(s, used) {
+    const assigned = new Map(); // id položky → jej prehrávač (pri prehrávaní): predpripravený ďalší klip, plynulý prechod cez strih
+    function playerFor(s, used, it) {
+      if (!s.image && it) {
+        const a = assigned.get(it.id);
+        if (a && !a._dead && !used.has(a)) return a;
+        // rozdelený klip pokračuje v zázname presne tam, kde predošlý kúsok skončil → hrá ďalej ten istý prehrávač, bez skoku
+        const A = playing && prevAdj(it), b = A && A.src === it.src && Math.abs(A.out - it.in) < 0.04 && !ramped(A) && !ramped(it) && sp(A) === sp(it) ? assigned.get(A.id) : null;
+        if (b && !b._dead && !used.has(b)) return b;
+      }
       if (s.image) {
         // obrázok: jeden prvok na každé súčasné použitie (ten istý obrázok môže byť v obraze viackrát)
         let el = s.imgs.find(x => !used.has(x));
         if (!el && s.imgs.length && s.imgs.length < 8) { el = s.imgs[0].cloneNode(); el.style.visibility = 'hidden'; el._pk = ''; vids.appendChild(el); s.imgs.push(el); }
         return el || null;
       }
-      if (s.video && !used.has(s.video)) return s.video;
+      const kept = new Set(playing ? assigned.values() : []); // nesiahaj na prehrávač, ktorý už čaká na inom klipe
+      if (s.video && !used.has(s.video) && !(kept.has(s.video) && s.video2 && !used.has(s.video2) && !kept.has(s.video2))) return s.video;
       if (!s.video2) {
         const v = document.createElement('video'); v.preload = 'auto'; v.muted = true; v.playsInline = true;
         v.src = fileUrl((s.video && s.video._usingProxy && s.video._proxy) || s.path);
@@ -1235,8 +1246,8 @@ window.Studio = (function () {
       renderPlan().forEach((p, i) => {
         if (t < p.rs - 1e-4 || t >= p.re - 1e-4) return;
         const s = src.get(p.it.src); if (!s) return;
-        const el = playerFor(s, used); if (!el) return;
-        used.add(el);
+        const el = playerFor(s, used, p.it); if (!el) return;
+        used.add(el); if (playing) assigned.set(p.it.id, el);
         const st = layerState(p, t);
         if (st.cf && (!cf || st.cf.a > cf.a)) cf = st.cf;
         layers.push({ p, el, st, z: i + 1 });
@@ -1248,19 +1259,22 @@ window.Studio = (function () {
         const it = L.p.it, v = L.el, want = srcAtRender(it, t), rate = spAt(it, clamp(t - it.start, 0, len(it)));
         if (playing) {
           if (Math.abs(v.playbackRate - rate) > 0.01) v.playbackRate = rate;
-          if (v.paused) { UI.smoothSeek(v, want); v.play().catch(() => { }); }
-          else if (Math.abs(v.currentTime - want) > 0.25 && !v.seeking) v.currentTime = want;
+          if (s0scrub(it)) scrubOff(src.get(it.src));
+          if (v.paused) { v._want = null; if (Math.abs(v.currentTime - want) > 0.05) v.currentTime = want; v.play().catch(() => { }); }
+          // obraz mešká: skoč o toľko ďalej, koľko skok trvá, a chvíľu nechaj hrať (inak by sa skákalo dookola a obraz by stál)
+          else if (Math.abs(v.currentTime - want) > 0.25 && !v.seeking && performance.now() - (v._skEnd || 0) > 500) { v._want = null; v.currentTime = want + (v.currentTime < want ? Math.min(0.8, v._lat || 0) * rate : 0); }
         } else {
           if (!v.paused) v.pause();
-          const cur = v._want != null ? v._want : v.currentTime;
-          if (Math.abs(cur - want) > 1e-3 || (force && v._want == null)) UI.smoothSeek(v, want);
+          stillFrame(src.get(it.src), v, want, L, force);
         }
       }
+      if (playing) preroll(used);
       for (const s of src.values()) for (const v of [s.video, s.video2, ...(s.imgs || [])]) {
         if (!v || used.has(v)) continue;
         if (v.pause && !v.paused) v.pause();
         if (v.style.visibility !== 'hidden') { v.style.visibility = 'hidden'; v._pk = ''; }
       }
+      for (const s of src.values()) if (s.scrub && s.scrubOn && !layers.some(L => L.p.it.src === s.path)) scrubOff(s);
       const bl = q('#stBlack');
       const op = cf ? cf.a.toFixed(3) : '0', bg = cf ? cf.c : '#000';
       if (bl.style.opacity !== op) bl.style.opacity = op;
@@ -1268,6 +1282,71 @@ window.Studio = (function () {
       drawTf();
     }
     function placeVideo() { composeVideo(false); }
+    /* ---------- zastavený obraz: rýchla kópia pri ťahaní, plná kvalita hneď, ako sa ťahanie zastaví ----------
+       Klipy majú kľúčovú snímku každé 2 s, takže skok v pôvodnom 1440p súbore znamená rozbaliť až 120 snímok. Pri ťahaní preto
+       obraz ukazuje malá kópia (kľúčová snímka každých 0,25 s) a pôvodné video skočí raz, na miesto, kde sa ťahanie zastavilo. */
+    const s0scrub = it => { const s = src.get(it.src); return !!(s && s.scrubOn); };
+    function scrubOff(s) { if (!s || !s.scrubOn) return; s.scrubOn = false; clearTimeout(s.scrubT); s.scrubV = null; if (s.scrub) { s.scrub._live = false; s.scrub.style.visibility = 'hidden'; s.scrub._pk = ''; } }
+    function stillFrame(s, v, want, L, force) {
+      const cur = v._want != null ? v._want : v.currentTime;
+      const c = s && s.scrub;
+      // bez kópie (alebo keď ten istý klip práve hrá v dvoch vrstvách): skáče rovno pôvodné video
+      if (!c || (s.scrubOn && s.scrubV !== v) || layersNow.filter(x => x.p.it.src === s.path).length > 1) {
+        if (Math.abs(cur - want) > 1e-3 || (force && v._want == null)) UI.smoothSeek(v, want);
+        return;
+      }
+      if (!s.scrubOn && Math.abs(cur - want) <= 1e-3 && !(force && v._want == null)) return;
+      const again = s.scrubOn;
+      s.scrubOn = true; s.scrubV = v;
+      if (!again || Math.abs(s.scrubW - want) > 1e-3) {
+        s.scrubW = want; UI.smoothSeek(c, want);
+        clearTimeout(s.scrubT);
+        s.scrubT = setTimeout(() => {
+          if (closed || playing || !s.scrubOn) return;
+          const w = s.scrubW, done = () => {
+            v.removeEventListener('seeked', done);
+            if (closed || playing || !s.scrubOn || s.scrubW !== w || v.seeking) return;
+            // plná snímka je hotová: ukáž ju a kópiu schovaj až potom, nech medzi nimi neblikne
+            const f = () => { if (s.scrubOn && s.scrubW === w && !playing) scrubOff(s); };
+            v.style.visibility = 'visible'; requestAnimationFrame(() => requestAnimationFrame(f));
+          };
+          v.addEventListener('seeked', done);
+          if (!v.seeking && Math.abs(v.currentTime - w) < 1e-3) done(); else UI.smoothSeek(v, w);
+        }, 130);
+      }
+      // kópia sa ukáže až s prvou správnou snímkou (dovtedy ostáva pôvodný obraz)
+      placeLayer(c, L.p.it, L.st, L.z); c._pk = ''; v._pk = '';
+      c.style.visibility = c._live ? 'visible' : 'hidden'; v.style.visibility = c._live ? 'hidden' : 'visible';
+    }
+    /* kópia sa vyrobí potichu na pozadí, až keď je projekt otvorený; bez nej editor funguje ako doteraz */
+    async function makeScrub(s) {
+      if (s.image || s.music || s.scrubAsk || !s.video || !P.items.some(i => i.src === s.path && i.kind === 'video')) return;
+      s.scrubAsk = true;
+      let px = null; try { px = s.video._proxy || await api.action('proxy', { path: s.path }); } catch (e) { s.scrubAsk = false; return; }
+      if (!px || closed || !src.has(s.path)) return;
+      const c = document.createElement('video'); c.preload = 'auto'; c.muted = true; c.playsInline = true; c.style.visibility = 'hidden'; c._orig = s.path; c.src = fileUrl(px);
+      c.addEventListener('loadeddata', () => { if (!closed) { c._ok = true; s.scrub = c; } }, { once: true });
+      c.addEventListener('seeked', () => { if (s.scrubOn && s.scrub === c && !c._live && !playing) { c._live = true; c.style.visibility = 'visible'; if (s.scrubV) s.scrubV.style.visibility = 'hidden'; } });
+      vids.appendChild(c); s.scrubEl = c;
+    }
+    let scrubAskT = 0;
+    function askScrub() { clearTimeout(scrubAskT); scrubAskT = setTimeout(async () => { for (const s of [...src.values()]) { if (closed) return; await makeScrub(s); } }, 1500); }
+    /* ďalší klip na osi sa pripraví vopred (skočí na svoj začiatok, kým ho nevidno), takže na strihu obraz nečaká */
+    function preroll(used) {
+      for (const p of renderPlan()) {
+        if (p.rs <= t || p.rs > t + 1.6) continue;
+        const it = p.it, s = src.get(it.src); if (!s || s.image) continue;
+        const A = prevAdj(it);
+        if (A && A.src === it.src && Math.abs(A.out - it.in) < 0.04 && !ramped(A) && !ramped(it) && sp(A) === sp(it)) continue; // pokračuje bez skoku
+        let v = assigned.get(it.id);
+        if (v && v._dead) v = null;
+        if (!v) { v = playerFor(s, used, null); if (!v || used.has(v)) continue; assigned.set(it.id, v); v._pre = null; }
+        if (used.has(v)) continue;
+        const w = srcAtRender(it, p.rs);
+        if (v._pre !== it.id) { v._pre = it.id; if (!v.paused) v.pause(); if (Math.abs(v.currentTime - w) > 0.02) { v._want = null; v.currentTime = w; } }
+        used.add(v); if (v.style.visibility !== 'hidden') { v.style.visibility = 'hidden'; v._pk = ''; }
+      }
+    }
     /* rámik úprav: čo sa upravuje (vybraný klip alebo text, ak je v tomto čase v obraze) */
     function tfTarget() {
       const it = inspIt && P.items.includes(inspIt) ? inspIt : null;
@@ -1390,7 +1469,7 @@ window.Studio = (function () {
       const D = duration();
       // slučka In/Out: na konci úseku späť na jeho začiatok
       const lr = looping && ioRange();
-      if (lr && t >= lr.b) { t = lr.a; t0 = t; clock0 = performance.now(); syncMedia(true); }
+      if (lr && t >= lr.b) { t = lr.a; assigned.clear(); t0 = t; clock0 = performance.now(); syncMedia(true); }
       else if (t >= D) { t = D; pause(); }
       syncMedia(false); drawFrame(); updHead(true);
     }
@@ -1412,6 +1491,7 @@ window.Studio = (function () {
       if (closed || playing || !P.items.length) return;
       if (pv) closePreview();
       if (t >= duration() - 0.03) t = 0;
+      assigned.clear(); for (const L of layersNow) if (L.el.tagName === 'VIDEO') assigned.set(L.p.it.id, L.el);
       playing = true; playNo++; t0 = t; clock0 = performance.now();
       q('#stPlay').innerHTML = I.pause; root.classList.add('playing');
       syncMedia(true); tick();
@@ -1425,7 +1505,7 @@ window.Studio = (function () {
       if (sel.size || trSel) renderInsp(); // hodnoty v inšpektore podľa miesta, kde sa zastavilo
     }
     function seek(x, keepPlaying = true) {
-      t = clamp(x, 0, Math.max(0, duration()));
+      t = clamp(x, 0, Math.max(0, duration())); assigned.clear();
       // hlava odišla z vybraného keyframu → výber keyframu zruš (posuvníky potom upravujú hodnotu na hlave)
       if (kfSel) { const ki = P.items.find(i => i.id === kfSel.id); if (!ki || Math.abs(ki.start + kfSel.t - t) > 0.02) kfSel = null; }
       if (playing && keepPlaying) { t0 = t; clock0 = performance.now(); }
@@ -4045,7 +4125,7 @@ window.Studio = (function () {
       root.classList.add('out');
       setTimeout(() => {
         for (const s of src.values()) {
-          for (const v of [s.video, s.video2]) if (v) { v._dead = true; v.pause(); v.removeAttribute('src'); v.load(); }
+          for (const v of [s.video, s.video2, s.scrubEl]) if (v) { v._dead = true; v.pause(); v.removeAttribute('src'); v.load(); }
           for (const a of allAudio(s)) { a._dead = true; a.pause(); a.removeAttribute('src'); a.load(); }
         }
         // poistka: čokoľvek, čo sa v okne medzitým ešte objavilo

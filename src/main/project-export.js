@@ -240,7 +240,8 @@ function buildArgs(job, encArgs, opt = {}) {
     if (a.volE) f.push(`volume='${safeE(a.volE, 1)}':eval=frame`); // hlasitosť z keyframov (t = čas od začiatku úseku)
     if (a.fadeIn) f.push(`afade=t=in:st=0:d=${n3(Fi)}`);
     if (a.fadeOut) f.push(`afade=t=out:st=${n3(od - Fo)}:d=${n3(Fo)}`);
-    if (a.start > 0.0005) f.push(`adelay=${Math.round(a.start * 1000)}:all=1`);
+    // adelay dá vloženému tichu neplatný čas a orezanie na dĺžku (atrim) potom zahodí celú stopu, ak v nej nič nezačína od nuly → čas nanovo podľa vzoriek
+    if (a.start > 0.0005) f.push(`adelay=${Math.round(a.start * 1000)}:all=1`, 'asetpts=N/SR/TB');
     if (pre) fc.push(`${pre}${f.length ? ',' + f.join(',') : ''}[ai${k}]`);
     else fc.push(`[${idx}:a:${a.stream || 0}]${f.join(',')}[ai${k}]`);
     if (!byLane.has(a.lane)) byLane.set(a.lane, []);

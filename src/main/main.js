@@ -18,6 +18,7 @@ const Compress = require('../shared/compress');
 const GameScan = require('./games-scan');
 const Store = require('./store');
 const Partial = require('./partial');
+const Strip = require('./strip');
 const Disk = require('./diskguard');
 const { ThumbGate } = require('./thumb-gate');
 const Games = require('../shared/games');
@@ -1070,7 +1071,7 @@ async function runAction(type, p = {}) {
   // akcie menia súbory alebo metadáta → zoznam klipov načítaj nanovo (lacné, deje sa len na klik)
   // akcie, ktoré knižnicu nemenia, nesmú zahodiť jej cache (projSave chodí počas strihu každú chvíľu → zbytočné skenovanie)
   if (!['extractTracks', 'trackLevels', 'calibrateMic', 'updateCheck', 'libraryInfo', 'refreshDevices', 'testOverlay',
-    'projList', 'projLoad', 'projSave', 'proxy', 'probe', 'playerList', 'thumbStripGet', 'thumbStripSave', 'cancelExport', 'hdrCheck', 'detectBars'].includes(type)) invalidateClips();
+    'projList', 'projLoad', 'projSave', 'proxy', 'probe', 'playerList', 'thumbStripGet', 'thumbStripMake', 'thumbStripSave', 'cancelExport', 'hdrCheck', 'detectBars'].includes(type)) invalidateClips();
   const s = store.get();
   switch (type) {
     case 'saveClip': saveClip(); return true;
@@ -1304,6 +1305,7 @@ async function runAction(type, p = {}) {
         return { file: f, n: m.n, tw: m.tw, th: m.th };
       } catch (e) { return null; }
     }
+    case 'thumbStripMake': return Strip.make(FFMPEG, p.path, Number(p.duration) || 0, STRIPS, stripKey(p.path));
     case 'thumbStripSave': {
       const k = stripKey(p.path);
       fs.mkdirSync(STRIPS, { recursive: true });
