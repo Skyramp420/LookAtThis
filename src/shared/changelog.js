@@ -1,6 +1,12 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.6', items: [
+      'Opravené (dôležité): keď stopa na začiatku strihu nič nemala (napríklad Discord zmazaný z prvého klipu alebo hudba pridaná až neskôr), v exportovanom videu ju nebolo počuť vôbec.',
+      'Advanced editor: pri ťahaní po časovej osi obraz nemešká. Ukazuje ho malá kópia, ktorá sa vyrobí na pozadí, a po zastavení je hneď späť plná kvalita.',
+      'Prehrávanie sa na strihu medzi dvoma klipmi už nezasekne, ďalší klip sa pripraví vopred.',
+      'Miniatúry na časovej osi sú pri novom klipe hotové oveľa skôr a menej zaťažujú počítač.'
+    ] },
     { v: '1.2.5', items: [
       'Advanced editor má prehľadnejší pravý panel: Obraz, Rýchlosť, Farby, Pohyb a Zvuk sú témy hore, naraz vidíš len jednu. Jemné nastavenia sú schované pod „Viac možností“.',
       'Farby: šesť hotových vzhľadov na jeden klik. Rýchlosť sa dá nastaviť aj presne (0,1× až 4×). Klikni na číslo pri posuvníku a napíš presnú hodnotu.',

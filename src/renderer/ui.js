@@ -304,6 +304,13 @@ window.UI = (function () {
       v.addEventListener('seeked', () => { if (v._want != null && Math.abs(v._want - v._target) > 1e-4) { v._target = v._want; try { v.currentTime = v._want; } catch (e) { } } });
     }
     if (!v.seeking) { v._target = time; try { v.currentTime = time; } catch (e) { } }
+    seekClock(v);
+  }
+  /* ako dlho prehrávaču trvá skok (kĺzavý priemer v s): pri dobiehaní sa mieri o toľko ďalej, inak by obraz po skoku znova meškal */
+  function seekClock(v) {
+    if (v._clk) return; v._clk = true;
+    v.addEventListener('seeking', () => { v._sk0 = performance.now(); });
+    v.addEventListener('seeked', () => { if (v._sk0) { const d = Math.min(1, (performance.now() - v._sk0) / 1000); v._lat = v._lat == null ? d : v._lat * 0.6 + d * 0.4; v._sk0 = 0; v._skEnd = performance.now(); } });
   }
   /* náhľad v plnej kvalite (bez proxy) — voľba si pamätá, predvolene zapnutá */
   const previewFull = () => { try { return localStorage.getItem('previewFull') !== '0'; } catch (e) { return true; } };

@@ -82,3 +82,39 @@ test('ktoré stopy by zneli dvakrát', () => {
   assert.deepStrictEqual(Mix.mapTracks(['Mix (všetko)', 'Systém', 'Mikrofón'], ['Stopa 1']), [0, -1, -1]);
   assert.deepStrictEqual(Mix.mapTracks(['Mix (všetko)', 'Systém', 'Mikrofón'], ['Systém', 'Mikrofón']), [0, -1, 1]);
 });
+
+/* hlasitosť tónu v úseku výsledku (dB) */
+function toneAt(file, track, hz, from, len) {
+  const r = spawnSync(FF, ['-hide_banner', '-ss', String(from), '-t', String(len), '-i', file, '-map', `0:a:${track}`, '-af', `bandpass=f=${hz}:width_type=h:w=40,bandpass=f=${hz}:width_type=h:w=40,volumedetect`, '-f', 'null', '-'], { encoding: 'utf8' });
+  return parseFloat((/mean_volume: (-?[\d.]+)/.exec(r.stderr) || [])[1]);
+}
+test('stopa, ktorá na začiatku strihu nič nemá, je v exporte počuť a na správnom mieste', async () => {
+  // Discord zmazaný z prvého kúska a hudba pridaná až neskôr (jediná položka na stope): predtým obe z exportu zmizli
+  const d = tmp(), f = video(path.join(d, 'a.mp4'), 8, [300, 1500]), m = video(path.join(d, 'm.mp4'), 8, [3100]);
+  const base = { W: 320, H: 180, fps: 30, duration: 6, overlays: [], lanes: [{ id: 'hra', title: 'Hra' }, { id: 'dc', title: 'Discord' }, { id: 'hud', title: 'Hudba' }],
+    video: [clip(f, 0, 1, 3), clip(f, 2, 3, 5), clip(f, 4, 5, 7)],
+    audio: [sound(f, 0, 0, 1, 3, { lane: 'hra' }), sound(f, 0, 2, 3, 5, { lane: 'hra' }), sound(f, 0, 4, 5, 7, { lane: 'hra' }),
+      sound(f, 1, 2, 3, 5, { lane: 'dc' }), sound(f, 1, 4, 5, 7, { lane: 'dc' }), sound(m, 0, 3, 0, 3, { lane: 'hud' })] };
+  const out = path.join(d, 'cele.mp4');
+  await exportProject(FF, { ...base, out, keepTracks: true }, X264, videoEncArgs);
+  // 0 = mix, 1 = Hra, 2 = Discord, 3 = Hudba
+  for (const [tr, hz, at] of [[0, 300, 0.5], [0, 1500, 2.5], [0, 1500, 4.5], [0, 3100, 3.5], [2, 1500, 2.5], [3, 3100, 3.5]]) assert.ok(toneAt(out, tr, hz, at, 0.8) > -40, `stopa ${tr}, tón ${hz} v ${at} s: ${toneAt(out, tr, hz, at, 0.8)} dB`);
+  for (const [tr, hz, at] of [[0, 1500, 0.8], [0, 3100, 1.9]]) assert.ok(toneAt(out, tr, hz, at, 0.8) < -55, `tón ${hz} nemá v ${at} s ešte znieť`);
+  // len úsek medzi In a Out
+  const cut = path.join(d, 'usek.mp4');
+  await exportProject(FF, { ...base, out: cut, from: 1.5, duration: 5 }, X264, videoEncArgs);
+  assert.ok(toneAt(cut, 0, 1500, 0.8, 0.8) > -40 && toneAt(cut, 0, 3100, 1.8, 0.8) > -40, 'úsek In/Out');
+  assert.ok(toneAt(cut, 0, 3100, 0.3, 0.8) < -55, 'hudba v úseku nezačína skôr');
+});
+test('jednoduchý editor: stopa posunutá pred začiatok klipu nezmizne', async () => {
+  const d = tmp(), f = video(path.join(d, 'a.mp4'), 4, [300, 1500]), out = path.join(d, 'von.mp4');
+  await exportSequence(FF, { out, W: 320, H: 180, fps: 30, segments: [{ file: f, in: 0, out: 3, audio: 2 }], overlays: [], allTracks: ['Hra', 'Discord'], offsets: { 1: -400 },
+    tracks: [{ i: 0, vol: 1, title: 'Hra' }, { i: 1, vol: 1, title: 'Discord' }] }, X264);
+  assert.ok(toneAt(out, 0, 1500, 1, 1) > -40, `Discord: ${toneAt(out, 0, 1500, 1, 1)} dB`);
+});
+test('pás miniatúr: správny počet políčok z kľúčových snímok', async () => {
+  const d = tmp(), f = video(path.join(d, 'a.mp4'), 9), r = await require('../src/main/strip').make(FF, f, 9, path.join(d, 'strips'), 'abc');
+  const i = await probe(FF, r.file);
+  assert.deepStrictEqual([r.n, i.width, i.height], [5, r.n * r.tw, 54]);
+  assert.ok(fs.existsSync(path.join(d, 'strips', 'abc.json')) && !fs.existsSync(path.join(d, 'strips', 'abc.tmp.jpg')));
+});
