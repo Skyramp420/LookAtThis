@@ -256,6 +256,7 @@ class Engine extends EventEmitter {
       if (t.deviceName) a.push('--name', t.deviceName);
       a.push('--default');
       if (t.without) a.push('--without', t.without);
+      if (t.flow !== 'capture' && s.fullVolume !== false) a.push('--full-volume');
     } else if (t.kind === 'process') {
       a.push('--process', t.exe || 'Discord.exe');
       if (s.fullVolume !== false) a.push('--full-volume');
@@ -527,7 +528,14 @@ class Engine extends EventEmitter {
     const tr = this.tracks[t.id]; if (!tr) return;
     if (m.ev === 'lvl') { tr.level = m.v; return; }
     // hlasitosť appky v mixéri Windowsu (fxaudio ju pri plnej hlasitosti vyrovnáva naspäť)
-    if (m.ev === 'appvol') { tr.appVol = m.v; this.emit('track', { id: t.id, ...tr }); return; }
+    if (m.ev === 'appvol') {
+      tr.appVol = m.v; this.emit('track', { id: t.id, ...tr });
+      // do logu až ustálenú hodnotu (pri točení kolieskom ich chodia desiatky)
+      clearTimeout(tr.volLog);
+      tr.volLog = setTimeout(() => { if (tr.volSeen !== tr.appVol) { tr.volSeen = tr.appVol; this.log.info(`stopa ${t.id}: vo Windowse na ${tr.appVol} %${tr.appVol >= 2 && tr.appVol < 100 ? `, zosilňujem ${(100 / tr.appVol).toFixed(1)}×` : ''}`); } }, 2000);
+      if (tr.volLog.unref) tr.volLog.unref();
+      return;
+    }
     if (m.ev === 'fmt') { this.log.info(`stopa ${t.id}: zariadenie ${m.rate} Hz, ${m.ch} ${m.ch === 1 ? 'kanál' : m.ch < 5 ? 'kanály' : 'kanálov'}, ${m.float ? 'float' : m.bits + '-bit'}, prevod robí LookAtThis (nie Windows)`); return; }
     if (m.ev === 'epoch') { this.log.info(`stopa ${t.id}: zarovnaná na spoločný začiatok (+${m.shift} ms)`); return; }
     if (m.ev === 'fallback') { this.log.warn(`stopa ${t.id}: Windows nevie zachytiť zvuk bez ${m.name}, beriem celý výstup zariadenia`); return; }

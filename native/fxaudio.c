@@ -290,14 +290,15 @@ static void sess_free(VolSess *s) {
 }
 /* root = appka; inverse = všetko okrem nej (root 0 = úplne všetko) */
 static void vol_scan(DWORD root, int inverse) {
-  static DWORD pids[VOLPIDS], pars[VOLPIDS];
+  static DWORD pids[VOLPIDS], pars[VOLPIDS]; static BYTE mine[VOLPIDS]; /* mine = ďalší fxaudio (iná stopa), ten nič nehrá */
+  wchar_t me[MAX_PATH] = L""; exe_of_pid(GetCurrentProcessId(), me, MAX_PATH);
   static VolSess old[VOLMAX];
   int np = 0, nold = g_nvol;
   memcpy(old, g_vol, sizeof old); memset(g_vol, 0, sizeof g_vol); g_nvol = 0;
   HANDLE snap = (root || inverse) ? CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) : INVALID_HANDLE_VALUE;
   if (snap != INVALID_HANDLE_VALUE) {
     PROCESSENTRY32W pe = { sizeof pe };
-    if (Process32FirstW(snap, &pe)) do { if (np < VOLPIDS) { pids[np] = pe.th32ProcessID; pars[np] = pe.th32ParentProcessID; np++; } } while (Process32NextW(snap, &pe));
+    if (Process32FirstW(snap, &pe)) do { if (np < VOLPIDS) { pids[np] = pe.th32ProcessID; pars[np] = pe.th32ParentProcessID; mine[np] = wieq(pe.szExeFile, me); np++; } } while (Process32NextW(snap, &pe));
     CloseHandle(snap);
     IMMDeviceCollection *col = NULL; UINT n = 0;
     if (SUCCEEDED(IMMDeviceEnumerator_EnumAudioEndpoints(g_enum, eRender, DEVICE_STATE_ACTIVE, &col))) {
@@ -322,6 +323,7 @@ static void vol_scan(DWORD root, int inverse) {
                 x = par;
               }
               if (inverse) in = !in && pid;
+              for (int j = 0; j < np && in; j++) if (pids[j] == pid) { if (mine[j]) in = 0; break; }
               s.self = pid == GetCurrentProcessId(); if (s.self) in = 1;
               if (in) IAudioSessionControl2_GetSessionInstanceIdentifier(c2, &s.id);
               IAudioSessionControl2_Release(c2);

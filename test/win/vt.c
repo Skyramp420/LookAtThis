@@ -29,7 +29,8 @@ static void sess(int set, const wchar_t *exe, float v){
       HANDLE h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,0,pid); if(h){QueryFullProcessImageNameW(h,0,p,&l);CloseHandle(h);} wchar_t*b=wcsrchr(p,L'\\'); b=b?b+1:p;
       LPWSTR id=NULL; IAudioSessionControl2_GetSessionInstanceIdentifier(s2,&id);
       if(set&&!_wcsicmp(b,exe)&&(!only||(id&&wcsstr(id,L"11111111"))))ISimpleAudioVolume_SetMasterVolume(sv,v,NULL);
-      ISimpleAudioVolume_GetMasterVolume(sv,&cur); printf("  vystup %u  %-14ls pid %lu stav %d hlasitost %.2f\n",i,b,pid,st,cur);
+      ISimpleAudioVolume_GetMasterVolume(sv,&cur); IUnknown*mt=0;float pk=-1;static const GUID IM={0xC02216F6,0x8C67,0x4B5B,{0x9D,0,0xD0,8,0xE7,0x3E,0,0x64}};if(SUCCEEDED(IAudioSessionControl_QueryInterface(s,&IM,(void**)&mt)))((HRESULT(__stdcall*)(void*,float*))((void**)mt->lpVtbl)[3])(mt,&pk);
+      printf("  vystup %u  %-20ls pid %lu stav %d hlasitost %.2f spicka %.4f\n",i,b,pid,st,cur,pk);
     } } fflush(stdout); }
 typedef struct{IAudioClient*c;IAudioRenderClient*r;UINT32 n;WAVEFORMATEX*f;double ph;}P;
 static int open_(P*p,const GUID*g){ IMMDevice*d; if(FAILED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(en,eRender,eConsole,&d))){printf("ziadny vystup\n");return 0;}
