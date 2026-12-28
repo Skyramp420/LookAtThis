@@ -1,6 +1,13 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.7', items: [
+      'Keď nahrávaš v AV1, klip aj nahrávka sa po uložení samy prevedú na H.264, aby ich prehral aj Discord. Beží to na pozadí a na karte klipu vidíš percentá. V Nastaveniach → Video sa dá vybrať aj HEVC alebo nechať AV1.',
+      'Opravené (dôležité): klip nahrávaný v AV1 sa neuložil alebo bol bez obrazu.',
+      'Exporty, orez a zmenšenie už pri nahrávaní v AV1 nevzniknú v AV1, ale rovno v kodeku, ktorý si vybral.',
+      'Starší klip v AV1 alebo HEVC prevedieš cez pravý klik → Previesť na H.264. Vznikne nový klip, pôvodný ostane.',
+      'Exporty v HEVC sa dajú prehrať aj na iPhone, iPade a Macu.'
+    ] },
     { v: '1.2.6', items: [
       'Opravené (dôležité): keď stopa na začiatku strihu nič nemala (napríklad Discord zmazaný z prvého klipu alebo hudba pridaná až neskôr), v exportovanom videu ju nebolo počuť vôbec.',
       'Advanced editor: pri ťahaní po časovej osi obraz nemešká. Ukazuje ho malá kópia, ktorá sa vyrobí na pozadí, a po zastavení je hneď späť plná kvalita.',

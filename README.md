@@ -73,6 +73,7 @@ V DaVinci Resolve aj Premiere sa každá stopa naimportuje zvlášť a s názvom
 - `native/fxaudio.exe`: malý pomocník v C (zdroják je `native/fxaudio.c`) zachytáva zvuk cez WASAPI. Každá stopa je jeden proces a zvuk posiela cez pomenovanú rúru do ffmpeg.
 - Obraz snímaš cez **ddagrab** (Desktop Duplication priamo na GPU) a kóduje sa cez **NVENC**. Keď NVENC nie je, appka skúsi AMD AMF, potom Intel QuickSync a nakoniec procesor (x264). Na NVIDII v natívnom rozlíšení obraz vôbec neopustí grafiku.
 - ffmpeg píše 2-sekundové segmenty do `%TEMP%\LookAtThis-buffer`. Staré segmenty sa mažú, klip vznikne spojením posledných segmentov bez prekódovania, takže sa uloží za zlomok sekundy.
+- AV1 sa do MPEG-TS zapísať nedá, jeho segmenty sú preto MP4 po malých kúskoch (fragmenty) a skladajú sa rovnako bez prekódovania. Uložený klip v AV1 sa potom na pozadí prevedie na H.264 alebo HEVC (*Nastavenia → Video → Po uložení previesť*). Originál sa nahradí, až keď je nové video celé a sedí mu dĺžka aj počet stôp.
 - Exporty a klipy sa píšu do súboru `….lat-part.mp4` a na konečné meno sa premenujú, až keď sú celé. Nedokončené zvyšky po páde appka uprace sama.
 - Počas nahrávania appka stráži voľné miesto. Keď by sa nahrávka na disk už nezmestila, zastaví ju a uloží.
 - Nastavenia a zoznam klipov majú zálohu (`.bak`), ktorá sa použije, keď sa súbor poškodí.

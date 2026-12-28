@@ -2,13 +2,13 @@ const test = require('node:test'), assert = require('node:assert');
 const fs = require('fs'), path = require('path');
 const { FF, quiet, tmp, ff, video, segments, tone } = require('./pomoc');
 const { Engine, probe, thumbnail } = require('../src/main/engine');
-const Partial = require('../src/main/partial');
+const Partial = require('../src/main/partial'), TS = require('../src/main/tsprobe');
 
 const SYS = { id: 'system', name: 'Systém (bez Discordu)', without: 'Discord.exe' }, GAME = { id: 'game', name: 'Hra' }, VOICE = { id: 'discord', name: 'Discord' }, MIC = { id: 'mic', name: 'Mikrofón' };
 /* engine s hotovými segmentmi, akoby buffer práve bežal */
-function engine(tracks, secs = 6, tones) {
+function engine(tracks, secs = 6, tones, codec) {
   const root = tmp(), dir = path.join(root, 'buf', String(Date.now()));
-  segments(dir, secs, tones || tracks.map((_, i) => 300 + i * 400));
+  segments(dir, secs, tones || tracks.map((_, i) => 300 + i * 400), codec);
   const e = new Engine({ ffmpeg: FF, fxaudio: 'nic', tmpRoot: path.join(root, 'buf'), recRoot: path.join(root, 'rec'), log: quiet });
   e.settings = { mixTrack: true, bufferEnabled: true, bufferSeconds: 60, fps: 60 };
   e.dir = dir; e.trackOrder = tracks; e.dirTracks.set(dir, tracks);
@@ -34,6 +34,28 @@ test('mix obsahuje Discord aj s vypnutým mikrofónom', async () => {
 test('keď je zapnutý len Systém, mix sa nerobí', async () => {
   const { e, out } = engine([{ id: 'system', name: 'Systém' }]);
   assert.deepStrictEqual((await probe(FF, (await e.saveClip(out, 60)).path)).titles, ['Systém']);
+});
+/* časy snímok a začiatok zvuku, ako ich vidí prehrávač */
+function times(file) {
+  const out = a => require('child_process').spawnSync(FF, ['-v', 'error', '-i', file, ...a, '-f', 'framecrc', '-'], { encoding: 'utf8' }).stdout.split('\n');
+  const tb = +(out(['-map', '0:v', '-c', 'copy']).find(l => l.startsWith('#tb')).split('/')[1]);
+  return out(['-map', '0:v', '-c', 'copy']).filter(l => /^\d/.test(l)).map(l => +l.split(',')[2] / tb).sort((a, b) => a - b);
+}
+test('buffer v AV1: klip má obraz aj všetky stopy a snímky idú rovnomerne', async () => {
+  const { e, out } = engine([SYS, MIC], 7, null, 'av1');
+  e.warns = []; e.log = { ...quiet, warn: (...a) => e.warns.push(a.join(' ')) };
+  const rg = TS.range(path.join(e.dir, 'seg000001.ts')); // druhý segment: 2–4 s (+1 s posun)
+  assert.ok(Math.abs(rg.vFirst - 3) < 0.03 && Math.abs(rg.vLast - 4.98) < 0.03 && Math.abs(rg.aFirst - 3) < 0.1 && Math.abs(rg.aLast - 5) < 0.1, JSON.stringify(rg));
+  // posledný segment sa ešte zapisuje: chýba mu kus na konci
+  const last = e.segments().pop(), f = path.join(e.dir, last.f); fs.truncateSync(f, fs.statSync(f).size - 3000);
+  const r = await e.saveClip(out, 60), i = await probe(FF, r.path);
+  assert.strictEqual(i.vcodec, 'av1'); assert.deepStrictEqual(i.titles, ['Mix (systém + mikrofón)', 'Systém (bez Discordu)', 'Mikrofón']);
+  assert.deepStrictEqual(e.warns, []); // časy segmentov sa dajú prečítať a nadväzujú
+  assert.ok(i.duration > 6 && i.duration < 7.2, 'dĺžka ' + i.duration);
+  const t = times(r.path), d = t.slice(1).map((x, k) => x - t[k]);
+  assert.ok(t.length > 360, 'snímok ' + t.length); assert.ok(Math.max(...d) < 0.018 && Math.min(...d) > 0.015, `medzery ${Math.min(...d)}–${Math.max(...d)}`);
+  assert.ok(tone(r.path, 1, 300) > -30 && tone(r.path, 2, 700) > -30);
+  assert.strictEqual(require('child_process').spawnSync(FF, ['-v', 'error', '-i', r.path, '-f', 'null', '-'], { encoding: 'utf8' }).stderr, '');
 });
 test('neúspešné skladanie nenechá v knižnici súbor', async () => {
   const { e, out } = engine([SYS]);

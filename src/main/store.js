@@ -21,6 +21,7 @@ function defaults(videosDir) {
     hdrBright: 'normal',
     encoder: 'auto',
     codec: 'h264',
+    av1To: 'h264', // klip nahratý v AV1 sa po uložení prevedie: 'h264' | 'hevc' | 'off'
     cursor: true,
     tracks: [
       { id: 'system', on: true, name: 'Systém', kind: 'device', flow: 'render', deviceId: '', deviceName: '' },
