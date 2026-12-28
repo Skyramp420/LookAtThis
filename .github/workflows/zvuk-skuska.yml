@@ -1,0 +1,11 @@
+name: Zvuk skuska
+on: { push: { branches: ['docasne-zvuk'] } }
+permissions: { contents: read }
+jobs:
+  zvuk:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925
+      - run: python test/win/meraj.py
+        env: { PYTHONIOENCODING: utf-8 }
