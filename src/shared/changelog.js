@@ -1,6 +1,11 @@
 /* Čo je nové: krátko a ľudsky, najnovšie hore. Pri novom vydaní pridaj záznam navrch. */
 (function (root) {
   const LOG = [
+    { v: '1.2.8', items: [
+      'Opravené (dôležité): hra stíšená v mixéri Windowsu alebo cez MixItUp bola potichu aj v nahrávke. Vyrovnanie hlasitosti kvôli chybe vôbec nefungovalo, teraz sa hra aj chat nahrajú naozaj naplno.',
+      'Naplno sa nahráva už aj stopa Systém, ktorú editor prehráva ako prvú.',
+      'Keď mixér stíši aj samotné LookAtThis, nahrávka ostane rovnako hlasná.'
+    ] },
     { v: '1.2.7', items: [
       'Keď nahrávaš v AV1, klip aj nahrávka sa po uložení samy prevedú na H.264, aby ich prehral aj Discord. Beží to na pozadí a na karte klipu vidíš percentá. V Nastaveniach → Video sa dá vybrať aj HEVC alebo nechať AV1.',
       'Opravené (dôležité): klip nahrávaný v AV1 sa neuložil alebo bol bez obrazu.',

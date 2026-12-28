@@ -54,8 +54,9 @@ Klip má názov podľa hry, napríklad `VALORANT 2026-10-16 20-15-01.mp4`. Uklad
 3. **Hra**: len zvuk hry. Automaticky sa chytí appka v popredí na celú obrazovku alebo borderless.
 4. **Discord**: len hlasový chat (appku vieš zmeniť, napr. na TeamSpeak)
 
-Hra a chat sa nahrávajú **naplno**, aj keď ich pri hraní stíšiš v mixéri hlasitosti Windowsu (*Zvuk → Hra a chat naplno*). Úplne stlmenú appku nahrať nejde.
 5. **Mikrofón**
+
+Hra, chat aj Systém sa nahrávajú **naplno**, aj keď ich pri hraní stíšiš v mixéri hlasitosti Windowsu alebo cez ChatMix (*Zvuk → Nahrávať naplno*). V stope Systém sa zosilní všetko naraz podľa najhlasnejšej appky, ktorú práve počuť, takže pomery medzi appkami ostanú. Keď mixér stíši aj samotný `fxaudio.exe`, vyrovná sa aj to. Úplne stlmenú appku nahrať nejde.
 
 V DaVinci Resolve aj Premiere sa každá stopa naimportuje zvlášť a s názvom.
 
