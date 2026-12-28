@@ -1291,14 +1291,14 @@
     if (!t.on) return `<div class="status">Vypnutá</div>`;
     if (!live || S.engine.state === 'off') return `<div class="status">Buffer nebeží</div>`;
     const how = { id: 'podľa ID', name: 'podľa mena (ID sa zmenilo)', default: 'predvolené zariadenie', process: 'appka', foreground: 'hra v popredí' }[live.how] || '';
+    // stíšené v mixéri Windowsu (alebo cez MixItUp): povedz, že sa aj tak nahráva naplno (alebo že stlmené sa nahrať nedá)
+    const av = S.settings.fullVolume !== false && !(t.kind === 'device' && t.flow === 'capture') && live.appVol != null && live.appVol < 100
+      ? (live.appVol < 2 ? ' · vo Windowse stlmené, nahráva sa ticho' : ` · vo Windowse na ${live.appVol} %, nahráva sa naplno`) : '';
     if (live.status === 'bound' && /^exclude/.test(live.how)) {
-      return `<div class="status ok"><b>Všetky appky okrem ${esc(voiceGen(live.name))}</b><span>· ${live.how === 'exclude' ? 'chat je vo vlastnej stope' : 'chat práve nebeží'}</span></div>`;
+      return `<div class="status ok"><b>Všetky appky okrem ${esc(voiceGen(live.name))}</b><span>· ${live.how === 'exclude' ? 'chat je vo vlastnej stope' : 'chat práve nebeží'}${av}</span></div>`;
     }
     if (live.status === 'bound') {
       const cls = live.how === 'default' && (t.deviceId || t.deviceName) ? 'warn' : 'ok';
-      // stíšená v mixéri Windowsu: povedz, že sa aj tak nahráva naplno (alebo že stlmená sa nahrať nedá)
-      const av = S.settings.fullVolume !== false && (t.kind === 'process' || t.kind === 'foreground') && live.appVol != null && live.appVol < 100
-        ? (live.appVol < 2 ? ' · vo Windowse stlmená, nahráva sa ticho' : ` · vo Windowse na ${live.appVol} %, nahráva sa naplno`) : '';
       return `<div class="status ${cls}"><b>${esc(live.name || '—')}</b><span>· ${esc(how)}${esc(av)}</span></div>`;
     }
     if (live.status === 'missing') {
@@ -1342,7 +1342,7 @@
       </div>`;
     }).join('')}</div>
     <div class="box" style="margin-top:14px"><div class="row">
-      <div class="grow"><b>Hra a chat naplno</b><span>Nahrajú sa v plnej hlasitosti, aj keď si ich pri hraní stíšiš v mixéri hlasitosti Windowsu. Úplne stlmenú appku (0 % alebo stlmiť) nahrať nejde, v zvuku vtedy nič nie je.</span></div>
+      <div class="grow"><b>Nahrávať naplno</b><span>Hra, chat aj Systém sa nahrajú v plnej hlasitosti, aj keď si ich pri hraní stíšiš v mixéri hlasitosti Windowsu alebo cez MixItUp. V Systéme sa zosilní všetko naraz podľa najhlasnejšej appky. Úplne stlmenú appku (0 % alebo stlmiť) nahrať nejde, v zvuku vtedy nič nie je.</span></div>
       <label class="toggle"><input type="checkbox" id="fullVolume" ${s.fullVolume !== false ? 'checked' : ''}></label></div></div>
     <div class="box" style="margin-top:14px"><div class="row">
       <div class="grow"><b>Stopa 1 = ${mixLabel()}</b><span>Prehrávače a Discord hrajú len prvú stopu. Takto v nej budeš počuť všetko, ostatné stopy ostanú zvlášť na strih.${mixParts().length ? '' : ' Teraz ho netreba, všetko je už v prvej stope.'}</span></div>
