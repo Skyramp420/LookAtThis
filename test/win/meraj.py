@@ -29,13 +29,22 @@ def case(name,exe,args,vol=None,two=False,chat=None,own=None,mid=None,secs=6):
 P=['--process','vt.exe']; F=['--full-volume']
 P=['--process','vt.exe']; F=['--full-volume']
 S1=['--flow','render','--default','--without','chat.exe']
-h=S.Popen([N,'capture']+P+F,stdout=S.DEVNULL,stderr=S.DEVNULL)
-case('20 System pri suciasnom nahravani Hry, hra 15 %',N,S1+F,.15)
-h.kill(); X=os.path.join(D,'ine-nahravanie.exe'); shutil.copy(O,X)
-h=S.Popen([X,'capture']+['--flow','render','--default'],stdout=S.DEVNULL,stderr=S.DEVNULL)
-case('0 System, ina appka nahrava vystup (ako OBS), hra 15 %',N,S1+F,.15)
-h.kill()
-h=S.Popen([X,'capture']+P,stdout=S.DEVNULL,stderr=S.DEVNULL)
-case('0 System, ina appka nahrava proces, hra 15 %',N,S1+F,.15)
-h.kill()
-case('3 hra 15 %',N,P+F,.15)
+S2=['--flow','render','--default','--without','nic.exe']
+def after(): setv('fxaudio.exe',.15); setv('vt.exe',.15)
+def back(): setv('vt.exe',1); setv('fxaudio.exe',1)
+case('1 hra 15 %, STARA verzia',O,P+F,.15)
+case('2 hra 15 %',N,P+F,.15)
+case('3 hra 4 %',N,P+F,.04)
+case('4 15 -> 50 % za behu',N,P+F,.15,mid=lambda:setv('vt.exe',.5))
+others=[S.Popen([N,'capture']+a+F,stdout=S.DEVNULL,stderr=S.DEVNULL) for a in (P,['--process','chat.exe'])]
+case('5 ako MixItUp, 3 stopy naraz: Hra',N,P+F,1,mid=after)
+case('6 ako MixItUp, 3 stopy naraz: System',N,S1+F,1,mid=after,chat=1)
+for o in others: o.kill()
+r=case('7 MixItUp sa vypne naraz',N,P+F,.15,mid=back)
+print('1.pol najhlasnejsich 100 ms pri prepnuti:',max(r(2.5+i*.05,2.6+i*.05) for i in range(30)))
+c=[None]
+def ding(): c[0]=S.Popen([VT2,'play','2','.02'])
+S.Popen([VT2,'play','1','0']).wait(); 
+r=case('8 System: hra 15 %, v polovici kratky zvuk inej appky na 100 %',N,S2+F,.15,mid=ding,secs=30)
+print('1.pol po sekundach:',[r(i,i+1) for i in range(2,30)])
+case('9 vyrovnanie vypnute (len hra stisena)',N,P,.5)

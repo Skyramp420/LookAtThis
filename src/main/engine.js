@@ -531,9 +531,10 @@ class Engine extends EventEmitter {
     if (m.ev === 'appvol') {
       tr.appVol = m.v; this.emit('track', { id: t.id, ...tr });
       // do logu až ustálenú hodnotu (pri točení kolieskom ich chodia desiatky)
-      clearTimeout(tr.volLog);
-      tr.volLog = setTimeout(() => { if (tr.volSeen !== tr.appVol) { tr.volSeen = tr.appVol; this.log.info(`stopa ${t.id}: vo Windowse na ${tr.appVol} %${tr.appVol >= 2 && tr.appVol < 100 ? `, zosilňujem ${(100 / tr.appVol).toFixed(1)}×` : ''}`); } }, 2000);
-      if (tr.volLog.unref) tr.volLog.unref();
+      const w = this.volLog || (this.volLog = {}), k = w[t.id] || (w[t.id] = {}); // nie do tr: ten ide celý do okna
+      clearTimeout(k.t);
+      k.t = setTimeout(() => { if (k.seen !== tr.appVol) { k.seen = tr.appVol; this.log.info(`stopa ${t.id}: vo Windowse na ${tr.appVol} %${tr.appVol >= 2 && tr.appVol < 100 ? `, zosilňujem ${(100 / tr.appVol).toFixed(1)}×` : ''}`); } }, 2000);
+      k.t.unref();
       return;
     }
     if (m.ev === 'fmt') { this.log.info(`stopa ${t.id}: zariadenie ${m.rate} Hz, ${m.ch} ${m.ch === 1 ? 'kanál' : m.ch < 5 ? 'kanály' : 'kanálov'}, ${m.float ? 'float' : m.bits + '-bit'}, prevod robí LookAtThis (nie Windows)`); return; }

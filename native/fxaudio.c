@@ -281,6 +281,7 @@ typedef struct Meter { const struct { HRESULT (STDMETHODCALLTYPE *QueryInterface
 typedef struct { ISimpleAudioVolume *vol; IAudioSessionControl *ctl; Meter *meter; LPWSTR id; ULONGLONG heard; UINT dev; int self; } VolSess;
 static VolSess g_vol[VOLMAX];
 static int g_nvol;
+static ULONGLONG g_bestSwap; /* kedy naposledy začala rozhodovať iná appka */
 static void sess_free(VolSess *s) {
   if (s->vol) ISimpleAudioVolume_Release(s->vol);
   if (s->ctl) IAudioSessionControl_Release(s->ctl);
@@ -349,6 +350,7 @@ static void vol_scan(DWORD root, int inverse) {
    aj fxaudio.exe a zvuk by zoslabol druhýkrát. meters = zisti aj, čo práve hrá.
    Vráti 0 = nič nepočuť, ostávajú posledné hodnoty. */
 static int vol_read(float *outVol, float *own, int meters) {
+  static wchar_t lastId[512]; LPCWSTR id = NULL;
   int heard = 0; float best = -1.f; ULONGLONG t = GetTickCount64();
   for (int i = 0; i < g_nvol; i++) {
     VolSess *s = &g_vol[i]; float v = 1.f, pk = 0.f, o = 1.f; BOOL mute = FALSE; AudioSessionState st = AudioSessionStateInactive;
@@ -366,8 +368,9 @@ static int vol_read(float *outVol, float *own, int meters) {
       if (x < 0.005f) { ISimpleAudioVolume_SetMasterVolume(g_vol[j].vol, 1.f, NULL); x = 1.f; } /* z ticha sa zosilniť nedá */
       if (x < o) o = x;
     }
-    heard = 1; if (v * o > best) { best = v * o; *outVol = v; *own = o; }
+    heard = 1; if (v * o > best) { best = v * o; *outVol = v; *own = o; id = s->id; }
   }
+  if (id && wcsncmp(id, lastId, 511)) { if (lastId[0]) g_bestSwap = t; wcsncpy(lastId, id, 511); }
   return heard;
 }
 static int alive(DWORD pid) {
@@ -522,7 +525,7 @@ static int src_start(Source *s, IAudioClient *client, int loopback, int device) 
 static float g_ring[RING_FRAMES * CH];
 static size_t g_head, g_count; /* head = index najstaršieho rámca */
 /* vyrovnanie hlasitosti appky z mixéra Windowsu: g_gainT = cieľ, g_gain sa k nemu plynulo blíži (bez lupnutia) */
-static float g_gain = 1.f, g_gainT = 1.f;
+static float g_gain = 1.f, g_gainT = 1.f, g_up = 0.0015f; /* g_up = ako rýchlo sa smie pridávať (uberá sa vždy rýchlo) */
 
 static void ring_push(const float *src, size_t frames) {
   if (frames > RING_FRAMES) { src += (frames - RING_FRAMES) * CH; frames = RING_FRAMES; }
@@ -530,7 +533,7 @@ static void ring_push(const float *src, size_t frames) {
     size_t pos = (g_head + g_count) % RING_FRAMES;
     if (g_count == RING_FRAMES) { g_head = (g_head + 1) % RING_FRAMES; g_count--; }
     pos = (g_head + g_count) % RING_FRAMES;
-    g_gain += (g_gainT - g_gain) * 0.0015f; /* ~15 ms pri 48 kHz */
+    g_gain += (g_gainT - g_gain) * (g_gainT > g_gain ? g_up : 0.0015f); /* 0.0015 = ~15 ms pri 48 kHz */
     float l = src ? src[i * CH] : 0.f, r = src ? src[i * CH + 1] : 0.f;
     if (g_gain > 1.0001f) { /* zosilnené: nikdy nie nad plnú úroveň (radšej na chvíľu uber, ako skresliť) */
       float al = l < 0 ? -l : l, ar = r < 0 ? -r : r, top = al > ar ? al : ar;
@@ -806,6 +809,8 @@ int main(void) {
       int pct = sys || boundPid ? (int)(appVol * 100.f + .5f) : -1;
       /* pod 2 % (alebo stlmené) už v zvuku nič nie je, zosilnenie by vytiahlo len šum */
       g_gainT = (fullVolume && pct >= 2 ? 1.f / appVol : 1.f) / ownVol;
+      /* Systém: hlasná appka stíchla a rozhoduje tichšia (hra) → pridávaj pomaly (~1,5 s), nech to neskočí */
+      g_up = sys && g_bestSwap && tick - g_bestSwap < 5000 ? 0.000014f : 0.0015f;
       if (fullVolume && pct != lastPct) {
         lastPct = pct;
         if (pct >= 0) { fprintf(stderr, "{\"ev\":\"appvol\",\"v\":%d}\n", pct); fflush(stderr); }
