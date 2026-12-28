@@ -69,6 +69,50 @@ function run(bin, args, opts = {}) {
   });
 }
 
+/* v čom sa zapisuje buffer. MPEG-TS sa dá spájať bajt po bajte, ale AV1 nepozná: ffmpeg by obraz zapísal ako neznáme dáta a klip by
+   sa neuložil alebo by bol bez obrazu. AV1 preto ide do MP4 po malých kúskoch (moof + mdat), ktoré sa spájajú tiež priamo, len hlavička ide raz.
+   Posun o 1 s: zvuk začína tesne pred nulou a MP4 záporný čas nevie, prvý segment by sa voči ostatným posunul. */
+const segArgs = name => ['-f', 'segment', '-segment_time', String(SEG), '-segment_time_delta', '0.05', '-reset_timestamps', '0',
+  ...(/av1/.test(name) ? ['-output_ts_offset', '1', '-segment_format', 'mp4', '-segment_format_options', 'movflags=frag_keyframe+empty_moov+default_base_moof+frag_discont:frag_duration=250000:avoid_negative_ts=disabled'] : ['-segment_format', 'mpegts'])];
+/* je segment MP4? (súbory sa volajú rovnako, rozhoduje obsah) */
+function isFrag(file) {
+  let f; try { f = fs.openSync(file, 'r'); const b = Buffer.alloc(8); fs.readSync(f, b, 0, 8, 0); return b.toString('latin1', 4, 8) === 'ftyp'; } catch (e) { return false; } finally { if (f !== undefined) fs.closeSync(f); }
+}
+/* z MP4 segmentu len celé kúsky s obrazom a zvukom, hlavička iba keď ju treba; nedopísaný koniec sa vynechá */
+function fragBytes(buf, head) {
+  const out = []; let moof = null;
+  for (let p = 0; p + 8 <= buf.length;) {
+    let n = buf.readUInt32BE(p); const type = buf.toString('latin1', p + 4, p + 8);
+    if (n === 1 && p + 16 <= buf.length) n = Number(buf.readBigUInt64BE(p + 8));
+    if (n < 8 || p + n > buf.length) break;
+    const box = buf.subarray(p, p + n);
+    if (type === 'ftyp' || type === 'moov') { if (head) out.push(box); } else if (type === 'moof') moof = box; else if (type === 'mdat' && moof) { out.push(moof, box); moof = null; }
+    p += n;
+  }
+  return Buffer.concat(out);
+}
+/* pošli segmenty za sebou do ffmpegu na stdin; missing() = súbor už neexistuje */
+async function feedSegs(p, files, frag, missing) {
+  p.stdin.on('error', () => { });
+  let head = true;
+  for (const file of files) {
+    if (!fs.existsSync(file)) { if (missing) missing(); continue; }
+    if (p.exitCode !== null) break;
+    await new Promise(res => {
+      let rs = null;
+      const end = () => { p.removeListener('close', end); if (rs) rs.destroy(); res(); };
+      p.once('close', end); // ffmpeg skončil skôr → nečakaj na rúru
+      if (frag) {
+        fs.readFile(file, (err, b) => { if (err) { if (missing) missing(); return end(); } const out = fragBytes(b, head); if (out.length) head = false; p.stdin.write(out, end); });
+        return;
+      }
+      rs = fs.createReadStream(file, { highWaterMark: 1 << 20 });
+      rs.on('end', end); rs.on('error', end);
+      rs.pipe(p.stdin, { end: false });
+    });
+  }
+  p.stdin.end();
+}
 class Engine extends EventEmitter {
   constructor({ ffmpeg, fxaudio, tmpRoot, recRoot, log }) {
     super();
@@ -360,7 +404,7 @@ class Engine extends EventEmitter {
     });
     if (pipes.length) args.push('-c:a', 'aac', '-b:a', '192k');
     args.push('-max_muxing_queue_size', '4096',
-      '-f', 'segment', '-segment_time', String(SEG), '-segment_time_delta', '0.05', '-segment_format', 'mpegts', '-reset_timestamps', '0',
+      ...segArgs(useEnc.name),
       path.join(this.dir, 'seg%06d.ts'));
 
     // pri čakaní na obrazovku sa štart opakuje stále dokola, log by sa zaplnil rovnakým riadkom
@@ -678,7 +722,8 @@ class Engine extends EventEmitter {
     const names = order.map(t => t.name);
     // Systém bez hlasového chatu → do mixu ide chat zvlášť; mix sa robí aj bez mikrofónu alebo bez Systému
     const mix = s.mixTrack ? this.mixOf(order) : [];
-    const args = ['-hide_banner', '-loglevel', 'error', '-y', '-probesize', '50M', '-analyzeduration', '10M', '-f', 'mpegts', '-i', 'pipe:0'];
+    const files = segs.map(sg => path.join(sg.dir || this.dir, sg.f)), first = files.find(f => fs.existsSync(f)), frag = !!first && isFrag(first);
+    const args = ['-hide_banner', '-loglevel', 'error', '-y', '-probesize', '50M', '-analyzeduration', '10M', '-f', frag ? 'mp4' : 'mpegts', '-i', 'pipe:0'];
     if (mix.length) {
       const ins = mix.map(id => order.findIndex(t => t.id === id));
       args.push('-filter_complex', `${ins.map(i => `[0:a:${i}]`).join('')}amix=inputs=${ins.length}:duration=longest:normalize=0[mix]`,
@@ -689,7 +734,6 @@ class Engine extends EventEmitter {
     names.forEach((n, i) => args.push(`-metadata:s:a:${i}`, `title=${n}`, `-metadata:s:a:${i}`, `handler_name=${n}`));
     if (names.length) args.push('-disposition:a:0', 'default');
     args.push('-metadata', `comment=LookAtThis${meta && meta.game ? ' · ' + meta.game : ''}`, '-avoid_negative_ts', 'make_zero');
-    const dir = this.dir;
     // hlavička súboru má byť na začiatku (rýchle otvorenie, web). „faststart“ kvôli tomu celý súbor po zápise ešte raz prečíta
     // a prepíše, na pomalom disku to klip zdrží o mnoho sekúnd. Preto si pre ňu miesto vyhradíme vopred a zapisujeme raz.
     // Odhad je s veľkou rezervou (32 B na snímku/paket); keby nestačil, ffmpeg skončí chybou a ide sa cez faststart.
@@ -698,21 +742,7 @@ class Engine extends EventEmitter {
     let missing = 0;
     const go = tail => run(this.ffmpeg, [...args, ...tail, outPath], {
       stdio: ['pipe', 'ignore', 'pipe'],
-      feed: async p => {
-        p.stdin.on('error', () => { });
-        for (const sg of segs) {
-          const file = path.join(sg.dir || dir, sg.f);
-          if (!fs.existsSync(file)) { missing++; continue; }
-          if (p.exitCode !== null) break;
-          await new Promise(res => {
-            const rs = fs.createReadStream(file, { highWaterMark: 1 << 20 });
-            const end = () => { p.removeListener('close', end); rs.destroy(); res(); };
-            rs.on('end', end); rs.on('error', end); p.once('close', end); // ffmpeg skončil skôr → nečakaj na rúru
-            rs.pipe(p.stdin, { end: false });
-          });
-        }
-        p.stdin.end();
-      }
+      feed: p => feedSegs(p, files, frag, () => { missing++; })
     });
     let r = await go(part ? [] : ['-moov_size', String(moov)]);
     if (r.code !== 0) {
@@ -768,20 +798,13 @@ class Engine extends EventEmitter {
     const tmp = path.join(this.tmpRoot, 'calib-' + Date.now());
     fs.mkdirSync(tmp, { recursive: true });
     const outs = ids.map((id, k) => path.join(tmp, `${k}.raw`));
-    const args = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'mpegts', '-i', 'pipe:0'];
+    const files = segs.map(sg => path.join(this.dir, sg.f)), frag = files.length > 0 && isFrag(files[0]);
+    const args = ['-hide_banner', '-loglevel', 'error', '-y', '-f', frag ? 'mp4' : 'mpegts', '-i', 'pipe:0'];
     idx.forEach((i, k) => args.push('-map', `0:a:${i}`, '-ac', '1', '-ar', '48000', '-f', 's16le', outs[k]));
-    const dir = this.dir;
     try {
       const r = await run(this.ffmpeg, args, {
         stdio: ['pipe', 'ignore', 'pipe'],
-        feed: async p => {
-          p.stdin.on('error', () => { });
-          for (const sg of segs) {
-            const file = path.join(dir, sg.f); if (!fs.existsSync(file)) continue;
-            await new Promise(res => { const rs = fs.createReadStream(file); rs.on('end', res); rs.on('error', res); rs.pipe(p.stdin, { end: false }); });
-          }
-          p.stdin.end();
-        }
+        feed: p => feedSegs(p, files, frag)
       });
       if (r.code !== 0) throw new Error(lastLine(r.err) || 'Čítanie stôp zlyhalo');
       return outs.map(f => { const b = fs.readFileSync(f); return new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + (b.length & ~1))); });
@@ -1133,9 +1156,7 @@ async function trim(ffmpeg, file, a, b, out, enc) {
   const base = ['-hide_banner', '-loglevel', 'error', '-y', '-ss', a.toFixed(3), '-i', file, '-t', Math.max(0.1, b - a).toFixed(3), '-map', '0', '-map_metadata', '0'];
   const tail = ['-c:a', 'copy', '-movflags', '+faststart', out];
   const encs = [];
-  if (enc && enc.fam === 'nvenc') encs.push(['-c:v', enc.name, '-preset', 'p5', '-rc', 'vbr', '-cq', '18', '-b:v', '0']);
-  else if (enc && enc.fam === 'amf') encs.push(['-c:v', enc.name, '-quality', 'quality', '-rc', 'cqp', '-qp_i', '18', '-qp_p', '20']);
-  else if (enc && enc.fam === 'qsv') encs.push(['-c:v', enc.name, '-global_quality', '18']);
+  if (enc && enc.fam !== 'x264') encs.push(videoEncArgs(enc));
   encs.push(['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p']);
   let last = '';
   for (const v of encs) {
@@ -1243,10 +1264,12 @@ function envelope(ffmpeg, file) {
   });
 }
 
+/* HEVC so značkou hvc1: so štandardnou hev1 ho iPhone, iPad a Mac neprehrajú */
+const hvc1 = enc => enc && /hevc|265/.test(enc.name) ? ['-tag:v', 'hvc1'] : [];
 function videoEncArgs(enc) {
-  if (enc && enc.fam === 'nvenc') return ['-c:v', enc.name, '-preset', 'p5', '-rc', 'vbr', '-cq', '18', '-b:v', '0'];
-  if (enc && enc.fam === 'amf') return ['-c:v', enc.name, '-quality', 'quality', '-rc', 'cqp', '-qp_i', '18', '-qp_p', '20'];
-  if (enc && enc.fam === 'qsv') return ['-c:v', enc.name, '-global_quality', '18'];
+  if (enc && enc.fam === 'nvenc') return ['-c:v', enc.name, '-preset', 'p5', '-rc', 'vbr', '-cq', '18', '-b:v', '0', ...hvc1(enc)];
+  if (enc && enc.fam === 'amf') return ['-c:v', enc.name, '-quality', 'quality', '-rc', 'cqp', '-qp_i', '18', '-qp_p', '20', ...hvc1(enc)];
+  if (enc && enc.fam === 'qsv') return ['-c:v', enc.name, '-global_quality', '18', ...hvc1(enc)];
   return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18'];
 }
 
@@ -1447,7 +1470,7 @@ function targetEncArgs(enc, vk, fps) {
   if (enc.fam === 'nvenc') v.push('-preset', 'p6', '-tune', 'hq', '-rc', 'vbr', '-multipass', 'fullres', '-spatial-aq', '1');
   else if (enc.fam === 'amf') v.push('-rc', 'vbr_peak', '-quality', 'quality');
   else if (enc.fam === 'qsv') v.push('-preset', 'slower');
-  v.push('-g', String(fps * 4));
+  v.push('-g', String(fps * 4), ...hvc1(enc));
   return v;
 }
 async function compressClip(ffmpeg, job, enc, onProgress) {
@@ -1506,4 +1529,4 @@ async function compressClip(ffmpeg, job, enc, onProgress) {
   return { out: job.out, size: size(), encoder: 'libx264', over: true };
 }
 
-module.exports = { targetEncArgs, toSdr, compressClip, Engine, thumbnail, probe, trim, extractTracks, trackLevels, exportSequence, detectBars, SEG, stamp, videoEncArgs };
+module.exports = { segArgs, targetEncArgs, toSdr, compressClip, Engine, thumbnail, probe, trim, extractTracks, trackLevels, exportSequence, detectBars, SEG, stamp, videoEncArgs };

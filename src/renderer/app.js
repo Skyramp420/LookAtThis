@@ -485,12 +485,25 @@
       if (c.duration && !el.querySelector('.thumb .dur')) el.querySelector('.thumb').insertAdjacentHTML('beforeend', `<span class="dur">${dur(c.duration)}</span>`);
     });
   }
+  /* prevod na H.264/HEVC beží na pozadí: štítok s percentami na karte klipu */
+  let convs = new Map();
+  const convText = c => c.wait ? `${c.codec}: čaká, kým klip zavrieš` : c.queued ? `${c.codec}: čaká` : `Prevádzam na ${c.codec} · ${Math.round(c.value * 100)} %`;
+  function patchConv() {
+    $$('#view-clips .clip').forEach(el => {
+      const c = convs.get(el.dataset.path); let b = el.querySelector('.thumb .conv');
+      if (!c) { if (b) b.remove(); return; }
+      if (!b) { b = document.createElement('span'); b.className = 'conv'; b.innerHTML = '<i></i><span></span>'; el.querySelector('.thumb').appendChild(b); }
+      const t = convText(c); if (b.lastChild.textContent !== t) b.lastChild.textContent = t;
+      b.firstChild.style.transform = `scaleX(${c.queued ? 0 : c.value.toFixed(3)})`;
+    });
+  }
   /* veľká knižnica: vykresli najprv 150 kariet, ďalšie pri dorolovaní */
   const PAGE = 150;
   let renderLimit = PAGE, moreObs = null;
   function renderResults(more) {
     const box = $('#results'); if (!box) return;
     if (!more) renderLimit = PAGE;
+    setTimeout(patchConv, 0);
     const { list, pq } = filtered();
     visible = list.map(c => c.path);
     const filteredOn = !isEmptyQ(pq) || gameF || filter !== 'all';
@@ -1209,16 +1222,18 @@
     else if (e.key === 'Escape' && picked.size) { picked.clear(); updPicked(); }
     else if (e.key === 'Delete' && picked.size) deletePicked();
   });
-  $('#view-clips').addEventListener('contextmenu', e => {
+  $('#view-clips').addEventListener('contextmenu', async e => {
     const c = e.target.closest('.clip'); if (!c) return;
     e.preventDefault();
     const p = c.dataset.path;
     // pravý klik na vybraný klip = akcie pre celý výber
     const group = picked.has(p) && picked.size > 1;
+    // prevod ponúkni len pri klipe, ktorý v H.264 nie je (hlavička sa prečíta za pár ms, pomalý disk nečakaj)
+    const vc = group || convs.has(p) ? '' : await Promise.race([api.action('vcodec', { path: p }).catch(() => ''), new Promise(r => setTimeout(r, 250, ''))]);
     const items = group
       ? [{ label: `Spojiť ${picked.size} v editore`, v: 'edit' }, { label: `Nová montáž z ${picked.size} klipov`, v: 'studioAll' }, { label: 'Pridať do montáže…', v: 'addProjAll' }, { label: `Zmenšiť ${picked.size}…`, v: 'zipAll' }, { label: 'Zmeniť hru…', v: 'gameAll' }, { label: 'Presunúť do priečinka…', v: 'moveAll' }, { sep: true }, { label: `Vymazať ${picked.size}…`, v: 'delAll' }]
       : [{ label: 'Otvoriť v editore', v: 'play' }, { label: 'Nová montáž z klipu', v: 'studio' }, { label: 'Pridať do montáže…', v: 'addProj' }, { label: picked.has(p) ? 'Odznačiť' : 'Vybrať', v: 'pick' },
-        { label: 'Zmenšiť…', v: 'zip' }, { label: 'Kopírovať súbor', v: 'copy' },
+        { label: 'Zmenšiť…', v: 'zip' }, ...(vc && vc !== 'h264' ? [{ label: 'Previesť na H.264', v: 'h264', sub: vc === 'av1' ? 'teraz AV1' : vc === 'hevc' ? 'teraz HEVC' : '' }] : []), { label: 'Kopírovať súbor', v: 'copy' },
         { sep: true }, { label: (S.clips.find(x => x.path === p) || {}).fav ? 'Odobrať z obľúbených' : 'Pridať do obľúbených', v: 'fav' }, { label: 'Zmeniť hru…', v: 'game' }, { label: 'Presunúť do priečinka…', v: 'move' },
         { sep: true }, { label: 'Ukázať v priečinku', v: 'reveal' }, { label: 'Otvoriť v prehrávači', v: 'ext' }, { sep: true }, { label: 'Vymazať…', v: 'trash' }];
     const at0 = { getBoundingClientRect: () => ({ left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY, width: 0, height: 0 }), contains: () => false, classList: { contains: () => false, add() { }, remove() { } } };
@@ -1237,6 +1252,7 @@
         if (it.v === 'gameAll') setGameFor([...picked]);
         if (it.v === 'zipAll') compressDialog(pickedClips());
         if (it.v === 'zip' && clip) compressDialog([clip]);
+        if (it.v === 'h264') api.action('toH264', { path: p }).then(() => toast('info', 'Prevádzam na H.264', 'Vznikne nový klip vedľa pôvodného.')).catch(er => toast('error', 'Prevod zlyhal', er.message));
         if (it.v === 'copy') api.action('copyFile', { path: p }).then(() => toast('ok', 'Skopírované', 'Vlož cez Ctrl+V (Discord, Prieskumník…)')).catch(e => toast('error', 'Kopírovanie zlyhalo', e.message));
         if (it.v === 'game') setGameFor([p]);
         if (it.v === 'move') moveMenu(pointAnchor(e.clientX, e.clientY), [p]);
@@ -1735,7 +1751,8 @@
         ${row('Vyrezať okno hry v editore', 'Keď hráš v okne, editor sa otvorí rovno s výrezom len okna hry (napr. 16:9 zo širokého monitora). Vrátiš to cez Formát → Celá obrazovka.', toggle('autoWinCrop', !!s.autoWinCrop))}`)}
         ${setCard('video', 'chip', 'Enkodér a kodek', 'Kto video stláča a v akom formáte.',
         `${row('Enkodér', `<span class="enc-tags">${['h264_nvenc', 'hevc_nvenc', 'av1_nvenc', 'h264_amf', 'h264_qsv', 'libx264'].map(k => `<span class="${av[k] ? 'ok' : ''}">${k}</span>`).join('')}</span>`, pb(encName[s.encoder] || encName.auto, encItems, it => save({ encoder: it.v })))}
-        ${row('Kodek', 'H.264 otvorí všetko. HEVC a AV1 sú menšie súbory, ale nie každý strihový program ich zvládne.', seg('codec', [{ v: 'h264', l: 'H.264' }, { v: 'hevc', l: 'HEVC', disabled: S.encoders && !codecOk.hevc }, { v: 'av1', l: 'AV1', disabled: S.encoders && !codecOk.av1 }], s.codec))}`)}
+        ${row('Kodek', 'H.264 prehrá všetko, aj Discord a mobil. HEVC a AV1 sú menšie súbory, ale Discord ani každý strihový program ich prehrať nemusí.', seg('codec', [{ v: 'h264', l: 'H.264' }, { v: 'hevc', l: 'HEVC', disabled: S.encoders && !codecOk.hevc }, { v: 'av1', l: 'AV1', disabled: S.encoders && !codecOk.av1 }], s.codec))}
+        ${s.codec === 'av1' ? row('Po uložení previesť', s.av1To === 'off' ? 'Klipy, nahrávky aj exporty ostanú v AV1. Discord ich pravdepodobne neprehrá.' : `Klip sa uloží hneď v AV1 a na pozadí sa z neho spraví ${s.av1To === 'hevc' ? 'HEVC, ktoré prehrá viac zariadení, ale Discord nie vždy' : 'H.264, ktoré prehrá aj Discord'}. Exporty idú rovno v tomto kodeku.`, seg('av1To', [{ v: 'h264', l: 'H.264' }, { v: 'hevc', l: 'HEVC' }, { v: 'off', l: 'Nechať AV1' }], s.av1To || 'h264')) : ''}`)}
 
         ${setCard('perf', 'bolt', 'Prispôsobenie PC', 'Aby hra nesekala ani na slabšom počítači.',
         `${row('Úsporný režim', perfDesc(s), seg('powerSave', [{ v: 'auto', l: 'Automaticky' }, { v: 'on', l: 'Zapnutý' }, { v: 'off', l: 'Vypnutý' }], s.powerSave || 'auto'))}`)}
@@ -1887,7 +1904,7 @@
 
   api.on('state', st => {
     const firstClips = !S || S.settings.clipsDir !== st.settings.clipsDir;
-    S = st; applyLook();
+    S = st; applyLook(); convs = new Map((st.conv || []).map(c => [c.path, c])); if (view === 'clips') setTimeout(patchConv, 0);
     // pri prvom načítaní (aj po zmene priečinka) nie sú všetky klipy „nové“ a nemajú blikať
     if (firstClips) S.clips.forEach(c => seenClips.add(c.path));
     renderChrome();
@@ -1950,6 +1967,7 @@
     if (window.__compressProg) window.__compressProg(ev);
     if (window.__sdrProg) window.__sdrProg(ev);
     if (ev.type === 'toast') toast(ev.kind, ev.title, ev.body, ev.path ? { action: { label: 'Prehrať', run: () => { const c = S.clips.find(x => x.path === ev.path); if (c) openEditor([c]); } } } : {});
+    if (ev.type === 'conv') { if (ev.end) convs.delete(ev.path); else convs.set(ev.path, ev); if (view === 'clips') patchConv(); }
     if (ev.type === 'saving') { const b = $('#clipBtn'); b.classList.toggle('busy', !!ev.on); b.querySelector('span').textContent = ev.on ? 'Ukladám…' : 'Uložiť klip'; }
     if (ev.type === 'sound' && ev.name === 'saved') { eyeAnim('wink'); window.dispatchEvent(new Event('lat-saved')); }
     // zvuky hrá hlavný proces cez overlay (fungujú aj so zatvoreným oknom), okno len žmurkne
