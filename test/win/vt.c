@@ -18,6 +18,7 @@ DEFINE_GUID(ISV_,0x87CE5498,0x68D6,0x44E5,0x92,0x15,0x6D,0xA4,0x7E,0xF8,0x83,0xD
 DEFINE_GUID(IEV_,0x5CDF2C82,0x841E,0x4546,0x97,0x22,0x0C,0xF7,0x40,0x78,0x22,0x9A);
 DEFINE_GUID(S2_,0x11111111,0x2222,0x3333,0x44,0x44,0x55,0x55,0x66,0x66,0x77,0x77);
 static IMMDeviceEnumerator *en;
+static int only;
 static void sess(int set, const wchar_t *exe, float v){
   IMMDeviceCollection *c; UINT n=0; IMMDeviceEnumerator_EnumAudioEndpoints(en,eRender,DEVICE_STATE_ACTIVE,&c); IMMDeviceCollection_GetCount(c,&n);
   for(UINT i=0;i<n;i++){ IMMDevice*d; IAudioSessionManager2*m; IAudioSessionEnumerator*e; int k=0; IMMDeviceCollection_Item(c,i,&d);
@@ -26,7 +27,8 @@ static void sess(int set, const wchar_t *exe, float v){
       IAudioSessionEnumerator_GetSession(e,j,&s); IAudioSessionControl_QueryInterface(s,&IC2_,(void**)&s2); IAudioSessionControl2_GetProcessId(s2,&pid);
       IAudioSessionControl_QueryInterface(s,&ISV_,(void**)&sv); IAudioSessionControl_GetState(s,&st);
       HANDLE h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,0,pid); if(h){QueryFullProcessImageNameW(h,0,p,&l);CloseHandle(h);} wchar_t*b=wcsrchr(p,L'\\'); b=b?b+1:p;
-      if(set&&!_wcsicmp(b,exe))ISimpleAudioVolume_SetMasterVolume(sv,v,NULL);
+      LPWSTR id=NULL; IAudioSessionControl2_GetSessionInstanceIdentifier(s2,&id);
+      if(set&&!_wcsicmp(b,exe)&&(!only||(id&&wcsstr(id,L"11111111"))))ISimpleAudioVolume_SetMasterVolume(sv,v,NULL);
       ISimpleAudioVolume_GetMasterVolume(sv,&cur); printf("  vystup %u  %-14ls pid %lu stav %d hlasitost %.2f\n",i,b,pid,st,cur);
     } } fflush(stdout); }
 typedef struct{IAudioClient*c;IAudioRenderClient*r;UINT32 n;WAVEFORMATEX*f;double ph;}P;
@@ -36,7 +38,7 @@ static int open_(P*p,const GUID*g){ IMMDevice*d; if(FAILED(IMMDeviceEnumerator_G
 static void fill(P*p,float a){ UINT32 pad; BYTE*b; IAudioClient_GetCurrentPadding(p->c,&pad); UINT32 k=p->n-pad; if(!k||FAILED(IAudioRenderClient_GetBuffer(p->r,k,&b)))return; float*o=(float*)b;
   for(UINT32 i=0;i<k;i++){float s=a*(float)sin(p->ph);p->ph+=6.283185307*440/p->f->nSamplesPerSec;for(int c=0;c<p->f->nChannels;c++)*o++=s;} IAudioRenderClient_ReleaseBuffer(p->r,k,0); }
 int wmain(int c,wchar_t**v){ CoInitializeEx(NULL,COINIT_MULTITHREADED); CoCreateInstance(&CE_,NULL,CLSCTX_ALL,&IE_,(void**)&en);
-  if(!wcscmp(v[1],L"list")){sess(0,L"",0);return 0;} if(!wcscmp(v[1],L"set")){sess(1,v[2],(float)_wtof(v[3]));return 0;}
+  if(!wcscmp(v[1],L"list")){sess(0,L"",0);return 0;} if(!wcscmp(v[1],L"one")){only=1;sess(1,v[2],(float)_wtof(v[3]));return 0;}if(!wcscmp(v[1],L"set")){sess(1,v[2],(float)_wtof(v[3]));return 0;}
   if(!wcscmp(v[1],L"master")){IMMDevice*d;IAudioEndpointVolume*e;IMMDeviceEnumerator_GetDefaultAudioEndpoint(en,eRender,eConsole,&d);IMMDevice_Activate(d,&IEV_,CLSCTX_ALL,NULL,(void**)&e);IAudioEndpointVolume_SetMasterVolumeLevelScalar(e,(float)_wtof(v[2]),NULL);return 0;}
   P a={0},b={0}; int two=c>4; if(!open_(&a,NULL))return 1; if(two&&!open_(&b,&S2_))return 1; ULONGLONG t=GetTickCount64()+(ULONGLONG)(_wtof(v[2])*1000); float am=(float)_wtof(v[3]);
   while(GetTickCount64()<t){fill(&a,am);if(two)fill(&b,0);Sleep(20);} return 0; }

@@ -36,7 +36,6 @@
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <audiopolicy.h>
-#include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <mmreg.h>
 #include <ks.h>
@@ -276,7 +275,10 @@ static DWORD root_of(DWORD pid) {
    NAJHLASNEJŠEJ počuteľnej appky, takže pomery medzi appkami ostanú a nič neprekročí svojich 100 %. */
 enum { VOLMAX = 64, VOLPIDS = 8192 };
 #define HEARD_MS 10000                  /* appka sa ráta za počuteľnú ešte 10 s po tom, čo stíchla */
-typedef struct { ISimpleAudioVolume *vol; IAudioSessionControl *ctl; IAudioMeterInformation *meter; LPWSTR id; ULONGLONG heard; } VolSess;
+/* v mingw hlavičke je len názov rozhrania, bez metód */
+typedef struct Meter { const struct { HRESULT (STDMETHODCALLTYPE *QueryInterface)(struct Meter *, REFIID, void **); ULONG (STDMETHODCALLTYPE *AddRef)(struct Meter *); ULONG (STDMETHODCALLTYPE *Release)(struct Meter *);
+  HRESULT (STDMETHODCALLTYPE *GetPeakValue)(struct Meter *, float *); } *lpVtbl; } Meter;
+typedef struct { ISimpleAudioVolume *vol; IAudioSessionControl *ctl; Meter *meter; LPWSTR id; ULONGLONG heard; } VolSess;
 static VolSess g_vol[VOLMAX];
 static int g_nvol;
 static void sess_free(VolSess *s) {
@@ -422,6 +424,7 @@ static IAudioClient *activate_process_loopback(DWORD pid, DWORD loopMode) {
 /* ---------------------------------------------------------------- zachytávanie */
 typedef struct {
   IAudioClient *client; IAudioCaptureClient *cap; HANDLE evt;
+  ISimpleAudioVolume *own; /* hlasitosť nahrávania samotného: mixér (napr. MixItUp) vie stíšiť aj fxaudio.exe */
   int is16;              /* záloha: zdroj nám dáva 16-bit PCM */
   int srcCh;
   /* vlastný formát zariadenia: prevod (kanály, vzorkovanie) robíme tu, nie v audiodg.
@@ -435,8 +438,9 @@ typedef struct {
 static void src_close(Source *s) {
   if (s->client) IAudioClient_Stop(s->client);
   if (s->cap) IAudioCaptureClient_Release(s->cap);
+  if (s->own) ISimpleAudioVolume_Release(s->own);
   if (s->client) IAudioClient_Release(s->client);
-  s->cap = NULL; s->client = NULL;
+  s->own = NULL; s->cap = NULL; s->client = NULL;
 }
 
 static void make_fmt(WAVEFORMATEXTENSIBLE *f, int is16) {
@@ -683,7 +687,7 @@ int main(void) {
   DWORD boundPid = 0;
   ULONGLONG lastTry = 0, lastFg = 0, lastVol = 0, lastScan = 0;
   DWORD scannedPid = 0;
-  int lastPct = -1; float appVol = 1.f;
+  int lastPct = -1; float appVol = 1.f, appGain = 1.f; ULONGLONG lastOwn = 0;
 
   LARGE_INTEGER freq, t0, now;
   QueryPerformanceFrequency(&freq); QueryPerformanceCounter(&t0);
@@ -790,11 +794,23 @@ int main(void) {
       if (sys || boundPid) vol_read(&appVol); /* ticho = platí posledná hodnota */
       int pct = sys || boundPid ? (int)(appVol * 100.f + .5f) : -1;
       /* pod 2 % (alebo stlmené) už v zvuku nič nie je, zosilnenie by vytiahlo len šum */
-      g_gainT = pct >= 2 ? 1.f / appVol : 1.f;
+      appGain = pct >= 2 ? 1.f / appVol : 1.f;
       if (pct != lastPct) {
         lastPct = pct;
         if (pct >= 0) { fprintf(stderr, "{\"ev\":\"appvol\",\"v\":%d}\n", pct); fflush(stderr); }
       }
+    }
+
+    /* ---- mixér stíšil samotné nahrávanie (fxaudio.exe): vyrovnaj aj to, platí vždy */
+    if (flow == eRender && tick - lastOwn > 100) {
+      float v = 1.f; BOOL mute = FALSE; lastOwn = tick;
+      if (src.client && !src.own) IAudioClient_GetService(src.client, &IID_ISimpleAudioVolume_, (void **)&src.own);
+      if (src.own && SUCCEEDED(ISimpleAudioVolume_GetMasterVolume(src.own, &v))) {
+        ISimpleAudioVolume_GetMute(src.own, &mute);
+        if (mute) ISimpleAudioVolume_SetMute(src.own, FALSE, NULL);
+        if (v < 0.05f) { ISimpleAudioVolume_SetMasterVolume(src.own, 1.f, NULL); v = 1.f; } /* z takmer ticha sa zosilniť nedá */
+      } else v = 1.f;
+      g_gainT = appGain / v;
     }
 
     /* ---- čakaj na dáta (max 10 ms) a vyber ich */
